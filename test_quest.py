@@ -1,8 +1,8 @@
 import os
-from pathlib import Path
 import tempfile
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from quest import Clutch, Frame, QuestStream, parse_frame
@@ -15,6 +15,16 @@ class QuestTests(unittest.TestCase):
         self.assertEqual(parse_frame(PACKET), Frame((0.1, 0.2, -0.3), True, 0.75))
         self.assertIsNone(parse_frame(PACKET.replace("&R,", "&L,")))
         self.assertIsNone(parse_frame(PACKET.replace("0.2", "nan")))
+
+    def test_malformed_packet(self):
+        for packet in (
+            PACKET.replace("0.2", "invalid"),
+            PACKET.replace("0.75", "invalid"),
+            PACKET.replace("0.75", "inf"),
+            PACKET.replace("0.75", " ,RG"),
+        ):
+            with self.subTest(packet=packet):
+                self.assertIsNone(parse_frame(packet))
 
     def test_clutch(self):
         clutch = Clutch((1, 2, 3))
@@ -34,7 +44,9 @@ class QuestTests(unittest.TestCase):
         # Drive the actual subprocess transport with one recorded-format packet.
         with tempfile.TemporaryDirectory() as folder:
             adb = Path(folder, "adb")
-            adb.write_text("#!/bin/sh\nprintf '%s\\n' '" + PACKET + "'\nexec sleep 10\n")
+            adb.write_text(
+                "#!/bin/sh\nprintf '%s\\n' '" + PACKET + "'\nexec sleep 10\n"
+            )
             adb.chmod(0o755)
             with patch.dict(os.environ, PATH=folder + os.pathsep + os.environ["PATH"]):
                 with QuestStream("fixture") as stream:

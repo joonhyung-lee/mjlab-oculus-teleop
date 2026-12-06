@@ -1,9 +1,13 @@
 """Read the RAIL Quest APK's raw ADB log stream. Distances are in meters."""
-from dataclasses import dataclass
+
 import math
 import subprocess
 import threading
 import time
+from dataclasses import dataclass
+
+TRACKING_TIMEOUT = 0.35
+GRIPPER_OPENING = 0.037
 
 
 @dataclass(frozen=True)
@@ -24,17 +28,23 @@ def parse_frame(line):
         side, _, values = item.partition(":")
         if side != "r":
             continue
-        matrix = [float(x) for x in values.split()]
+        try:
+            matrix = [float(value) for value in values.split()]
+            trigger = float("RTr" in buttons)
+            for token in buttons:
+                if token.startswith("rightTrig "):
+                    trigger = float(token.removeprefix("rightTrig "))
+        except ValueError:
+            return None
         if len(matrix) != 16 or not all(map(math.isfinite, matrix)):
             return None
-        trigger = float("RTr" in buttons)
-        for token in buttons:
-            if token.startswith("rightTrig "):
-                trigger = float(token.split()[1])
         if not math.isfinite(trigger):
             return None
-        return Frame((matrix[3], matrix[7], matrix[11]), "RG" in buttons,
-                     min(1.0, max(0.0, trigger)))
+        return Frame(
+            (matrix[3], matrix[7], matrix[11]),
+            "RG" in buttons,
+            min(1.0, max(0.0, trigger)),
+        )
     return None
 
 
@@ -48,8 +58,21 @@ class QuestStream:
 
     def __enter__(self):
         self.proc = subprocess.Popen(
-            ["adb", "-s", self.serial, "logcat", "-T", "1", "-v", "raw", "wE9ryARX:V", "*:S"],
-            stdout=subprocess.PIPE, text=True, errors="replace",
+            [
+                "adb",
+                "-s",
+                self.serial,
+                "logcat",
+                "-T",
+                "1",
+                "-v",
+                "raw",
+                "wE9ryARX:V",
+                "*:S",
+            ],
+            stdout=subprocess.PIPE,
+            text=True,
+            errors="replace",
         )
         self.thread = threading.Thread(target=self._read, daemon=True)
         self.thread.start()
@@ -59,23 +82,26 @@ class QuestStream:
         for line in self.proc.stdout:
             if "&" not in line:
                 continue
-            try:
-                frame = parse_frame(line)
-            except (ValueError, IndexError):
-                frame = None
+            frame = parse_frame(line)
             now = time.monotonic()
             with self.lock:
                 # A release, dropped hand or long gap may happen between sim steps.
-                if (self.latest is None or frame is None or not frame.grip or
-                        now - self.updated > 0.35):
+                if (
+                    self.latest is None
+                    or frame is None
+                    or not frame.grip
+                    or now - self.updated > TRACKING_TIMEOUT
+                ):
                     self.generation += 1
                 self.latest, self.updated = frame, now
 
     def sample(self):
         if self.proc.poll() is not None:
-            raise RuntimeError("ADB stream ended. Reconnect the headset and rerun setup.sh.")
+            raise RuntimeError(
+                "ADB stream ended. Reconnect the headset and rerun setup.sh."
+            )
         with self.lock:
-            fresh = time.monotonic() - self.updated <= 0.35
+            fresh = time.monotonic() - self.updated <= TRACKING_TIMEOUT
             return self.latest if fresh else None, self.generation
 
     def __exit__(self, *_):
@@ -94,7 +120,7 @@ class Clutch:
         self.target = tuple(initial)
         self.origin = None
         self.generation = None
-        self.opening = 0.037
+        self.opening = GRIPPER_OPENING
 
     def update(self, frame, generation, tip):
         if frame is None or not frame.grip:
@@ -107,4 +133,4 @@ class Clutch:
         dx, dy, dz = (p - q for p, q in zip(frame.xyz, self.origin))
         x, y, z = self.anchor
         self.target = (x - dz, y - dx, z + dy)
-        self.opening = 0.037 * (1.0 - frame.trigger)
+        self.opening = GRIPPER_OPENING * (1.0 - frame.trigger)
