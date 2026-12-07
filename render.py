@@ -5,11 +5,12 @@ from contextlib import closing
 from math import atan, radians
 from pathlib import Path
 
+import numpy as np
 import torch
 
 from octeleop.capture import INSET_SIZE, compose, look_at, mj_camera, save_gif, viser_capture
 from octeleop.envs import ROBOTS, make_env, reset
-from octeleop.quest import Clutch, Frame
+from octeleop.quest import Clutch, Frame, controller_offset
 
 DOCS = Path(__file__).resolve().parent / "docs"
 
@@ -52,7 +53,7 @@ def render_grasp(name, grasp_dz):
         with viser_capture(model) as (scene, target, capture):
             for (x, y, z), trigger, duration, phase in poses:
                 # Inverse of the clutch map: world waypoint to controller displacement.
-                xyz = (start[1] - y, z - start[2], start[0] - x)
+                xyz = controller_offset(np.subtract((x, y, z), start))
                 steps = round(duration / env.step_dt)
                 for index in range(1, steps + 1):
                     blend = min(1.0, index / (steps * 0.7))
@@ -99,7 +100,7 @@ def render_g1():
         control = Clutch(start.tolist())
         camera = model.camera("robot/ego").id
         fov = radians(float(model.cam_fovy[camera]))
-        external = look_at((1.72, -0.78, 1.13), (0.10, 0, 0.68), 45)
+        external = look_at(*ROBOTS["g1"].external_view, 45)
         frames = []
         # Controller displacements, headset frame.
         poses = (

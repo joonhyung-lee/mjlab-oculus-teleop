@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from octeleop.quest import Frame
+from octeleop.quest import Frame, controller_offset
 
 SIGNALS = ("ee_pos", "gripper", "contact.left", "contact.right", "cube_pos")
 UNITS = {"ee_pos": "m", "gripper": "m", "contact.left": "", "contact.right": "", "cube_pos": "m"}
@@ -43,8 +43,7 @@ def lift_plan(teleop):
     for goal, trigger, steps in legs:
         goal = np.array(goal)
         for s in range(1, steps + 1):
-            wx, wy, wz = start + (goal - start) * s / steps - tip
-            frames.append(Frame((-wy, wz, -wx), True, trigger))  # inverse of the clutch map R
+            frames.append(Frame(controller_offset(start + (goal - start) * s / steps - tip), True, trigger))
         start = goal
     frames[-1] = Frame(frames[-1].xyz, True, 1.0, a=True)
     return frames

@@ -60,6 +60,20 @@ def add_patch(spec, body, name, verts, rows=ROWS, cols=COLS):
     )
 
 
+def cast(model, data, geom, starts, ray):
+    """Taxels SKIN short of where rays from `starts` (n, 3, world) along `ray` hit mesh `geom`, and which rays hit.
+    A miss reuses the previous hit's depth, so the taxels still form a grid."""
+    import mujoco
+
+    verts, hits, depth = [], [], 0.0
+    for start in starts:
+        dist = mujoco.mj_rayMesh(model, data, geom, start, ray)
+        hits.append(dist >= 0)
+        depth = dist if dist >= 0 else depth
+        verts.append(start + ray * (depth - SKIN))
+    return np.array(verts), np.array(hits)
+
+
 def add_skin(spec, pads):
     """YAM: one tactile patch on each pad body."""
     verts, _ = grid()

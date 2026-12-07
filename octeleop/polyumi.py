@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from octeleop.tactile import COLS, ROWS, SKIN, add_patch
+from octeleop.tactile import COLS, ROWS, add_patch, cast
 
 CACHE = Path(__file__).resolve().parent.parent / ".cache" / "polyumi"
 OPEN = 0.02737
@@ -189,15 +189,8 @@ def window_taxels(spec):
     model = spec.compile()
     data = mujoco.MjData(model)
     mujoco.mj_forward(model, data)
-    hull = model.geom("left_finger_collision").id
-    ray = np.array([-1.0, 0.0, 0.0])
-    verts = []
-    for z in np.linspace(*WINDOW_Z, ROWS):
-        for y in np.linspace(*WINDOW_Y, COLS):
-            start = np.array([MIDLINE, y, z])
-            dist = mujoco.mj_rayMesh(model, data, hull, start, ray)
-            verts.append(start + ray * (dist - SKIN))
-    return np.array(verts)
+    starts = np.array([(MIDLINE, y, z) for z in np.linspace(*WINDOW_Z, ROWS) for y in np.linspace(*WINDOW_Y, COLS)])
+    return cast(model, data, model.geom("left_finger_collision").id, starts, np.array([-1.0, 0.0, 0.0]))[0]
 
 
 def gripper_spec(path=CACHE / "polyumi.xml"):

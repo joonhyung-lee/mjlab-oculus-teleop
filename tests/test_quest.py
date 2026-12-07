@@ -6,7 +6,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from octeleop.quest import Clutch, Frame, QuestStream, parse_frame
+import numpy as np
+
+from octeleop.quest import Clutch, Frame, QuestStream, controller_offset, parse_frame
 
 PACKET = "r:1 0 0 0.1 0 1 0 0.2 0 0 1 -0.3 0 0 0 1&R,RG,rightTrig 0.75"
 
@@ -43,6 +45,8 @@ class QuestTests(unittest.TestCase):
         self.assertEqual(clutch.target, tip)
         clutch.update(Frame((9, 9, 9), True, 0), 3, tip)
         self.assertEqual(clutch.target, tip)
+        clutch.update(Frame(np.add((9, 9, 9), controller_offset((0.1, -0.2, 0.3))), True, 0), 3, tip)
+        np.testing.assert_allclose(clutch.target, np.add(tip, (0.1, -0.2, 0.3)))
 
     @contextlib.contextmanager
     def stream(self, *packets):

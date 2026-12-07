@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-from octeleop.tactile import COLS, ROWS, SKIN, add_patch
+from octeleop.tactile import COLS, ROWS, add_patch, cast
 
 TOP, DESK, THICKNESS = 0.70, (0.60, 1.20), 0.025
 HANDS, FINGERS = ("left", "right"), ("left", "right")
@@ -34,22 +34,13 @@ TAPE = (0.0, -0.02)
 def tip_patch(model, data, finger):
     """Taxels (ROWS*COLS, 3) in the finger frame, SKIN outside the grip tape, and a (ROWS, COLS) mask of the taxels
     that landed on tape (the tip is rounded, so its corners have none)."""
-    import mujoco
-
     sign = 1 if finger == "left" else -1
     body = model.body(f"{finger}_finger").id
     rot, origin = data.xmat[body].reshape(3, 3), data.xpos[body]
+    local = [(x, -sign * 0.02, z) for z in np.linspace(*TIP_Z, ROWS) for x in np.linspace(*TIP_X, COLS)]
     tape = model.geom(f"{finger}_tip_grip_tape").id
-    ray = rot @ np.array([0.0, sign, 0.0])
-    verts, mask, last = [], [], 0.0
-    for z in np.linspace(*TIP_Z, ROWS):
-        for x in np.linspace(*TIP_X, COLS):
-            start = origin + rot @ np.array([x, -sign * 0.02, z])
-            dist = mujoco.mj_rayMesh(model, data, tape, start, ray)
-            mask.append(dist >= 0)
-            last = dist if dist >= 0 else last
-            verts.append(rot.T @ (start + ray * (last - SKIN) - origin))
-    return np.array(verts), np.array(mask).reshape(ROWS, COLS)
+    verts, hits = cast(model, data, tape, origin + np.array(local) @ rot.T, rot @ (0.0, sign, 0.0))
+    return (verts - origin) @ rot, hits.reshape(ROWS, COLS)
 
 
 def gripper_spec():

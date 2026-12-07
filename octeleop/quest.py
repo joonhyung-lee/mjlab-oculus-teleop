@@ -108,6 +108,12 @@ class QuestStream:
         self.proc.stdout.close()
 
 
+def controller_offset(world):
+    """Inverse of Clutch's map: the controller displacement that moves the target by `world`."""
+    wx, wy, wz = world
+    return (-wy, wz, -wx)
+
+
 class Clutch:
     """Latch tip and controller on grip press; while held, target = anchor + R (h - h0)."""
 
