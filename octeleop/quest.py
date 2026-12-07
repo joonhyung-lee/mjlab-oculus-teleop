@@ -147,7 +147,7 @@ class Clutch:
 
     def __init__(self, initial, rotation, full=GRIPPER_OPENING):
         self.target = tuple(initial)
-        self.rotation = np.asarray(rotation, float).reshape(3, 3)
+        self.rotation = np.array(rotation, float).reshape(3, 3)
         self.origin = None
         self.generation = None
         self.full = self.opening = full
@@ -158,7 +158,7 @@ class Clutch:
             return
         if self.origin is None or generation != self.generation:
             self.origin, self.origin_rot = frame.xyz, frame.rot
-            self.anchor, self.anchor_rot = tuple(tip), np.asarray(tip_rot, float).reshape(3, 3)
+            self.anchor, self.anchor_rot = tuple(tip), np.array(tip_rot, float).reshape(3, 3)
             self.generation = generation
         dx, dy, dz = (p - q for p, q in zip(frame.xyz, self.origin))
         x, y, z = self.anchor

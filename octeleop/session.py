@@ -34,7 +34,7 @@ class Teleop:
         return self.env.sim.data.site_xpos[0, self.site].tolist()
 
     def tip_rot(self):
-        return self.env.sim.data.site_xmat[0, self.site].cpu().numpy().reshape(3, 3)
+        return self.env.sim.data.site_xmat[0, self.site].cpu().numpy().reshape(3, 3).copy()
 
     def clutch(self):
         return Clutch(self.tip(), self.tip_rot(), self.robot.opening)

@@ -97,8 +97,9 @@ class GraspTests(unittest.TestCase):
         teleop = Teleop(ROBOTS["polyumi"], "cpu")
         self.addCleanup(teleop.env.close)
         c = s = np.sqrt(0.5)
-        target = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]]) @ teleop.tip_rot()
+        start = teleop.tip_rot()
         for _ in range(100):
+            target = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]]) @ start
             teleop.step([*teleop.tip(), *to_6d(target), ROBOTS["polyumi"].opening])
         np.testing.assert_allclose(teleop.tip_rot(), target, atol=0.01)
 
