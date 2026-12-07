@@ -93,15 +93,15 @@ A difference counts as a divergence once it lasts 3 samples (60 ms). The report 
 
 | Episode | Verdict | Cube rise, recorded / replayed | First divergence |
 |---|---|---|---|
-| clean | `REPRODUCED` | 12.7 / 12.7 cm | none; every error is 0 |
-| gripper 1 frame late | `OUTCOME ONLY` | 12.7 / 12.8 cm | 2.42 s, `gripper`: 0.0364 vs 0.0367 m |
-| gripper 55 frames late | `NOT REPRODUCED` | 12.7 / 0.5 cm | 2.42 s, `gripper`: 0.0364 vs 0.0367 m |
-| commanded xyz = achieved | `NOT REPRODUCED` | 12.7 / 0.5 cm | 0.12 s, `ee_pos`: 1.4 mm apart |
+| clean | `REPRODUCED` | 12.4 / 12.4 cm | none; every error is 0 |
+| gripper 1 frame late | `OUTCOME ONLY` | 12.4 / 12.4 cm | 2.42 s, `gripper`: 0.0364 vs 0.0367 m |
+| gripper 55 frames late | `NOT REPRODUCED` | 12.4 / 0.5 cm | 2.42 s, `gripper`: 0.0364 vs 0.0367 m |
+| commanded pose = achieved | `NOT REPRODUCED` | 12.4 / 0.5 cm | 0.10 s, `ee_rot6d`; `ee_pos` one sample later |
 
 The audit measures symptoms: which signal departed, and when. It does not report causes. In these copies the cause is known, so they show what each defect looks like.
 
-A one-frame gripper delay does not change the grasp. Finger contact starts one sample later, which is too short to count as a contact divergence, and the cube still rises 12.8 cm. Only the gripper position exceeds its tolerance.
+A one-frame gripper delay does not change the grasp. Finger contact starts one sample later, which is too short to count as a contact divergence, and the cube still rises 12.4 cm. The gripper position leaves its tolerance first (2.42 s), and the hand orientation follows at 2.62 s, while the fingers squeeze the cube.
 
-Contact onset follows the delay almost sample for sample. Delays of 3, 10 and 45 frames move it by 3, 9–10 and 45 samples. The lift still succeeds up to 50 frames. At 55 frames the left finger never touches the cube, and the cube stays on the table. A likely reason, not tested: the squeeze phase lasts 45 frames, so a later close still catches the cube early in the lift, until the fingers have risen too far.
+Contact onset follows the delay almost sample for sample. Delays of 3, 10 and 45 frames move it by 3, 10 and 45 samples. The lift still succeeds up to 50 frames. At 55 frames the left finger never touches the cube, and the cube stays on the table. A likely reason, not tested: the squeeze phase lasts 45 frames, so a later close still catches the cube early in the lift, until the fingers have risen too far.
 
-When the achieved pose replaces the command, `ee_pos` departs within 0.12 s and the cube is never lifted. A likely reason, not tested: each command is where the recorded arm already was, so the IK error stays small and the arm falls further behind at every step.
+When the achieved pose replaces the command, `ee_rot6d` departs at 0.10 s, `ee_pos` at 0.12 s, and the cube is never lifted. A likely reason, not tested: each command is where the recorded arm already was, so the IK error stays small and the arm falls further behind at every step.
