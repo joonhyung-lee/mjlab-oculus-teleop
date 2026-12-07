@@ -15,6 +15,8 @@ def build_env(device):
 
     cfg = yam_lift_cube_env_cfg(play=True)
     cfg.scene.num_envs = 1
+    # The lift command also respawns the cube. Keep it in place until reset.
+    cfg.commands["lift_height"].resampling_time_range = (cfg.episode_length_s,) * 2
     robot = cfg.scene.entities["robot"]
     make_robot = robot.spec_fn
 

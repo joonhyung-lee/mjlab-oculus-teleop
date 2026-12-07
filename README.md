@@ -2,9 +2,9 @@
 
 Control the simulated YAM robot arm with a Quest 2 right Touch controller over USB. mjlab runs on the PC, and the Viser browser view shows the arm, the cube, and the commanded gripper position.
 
-![MuJoCo replay of scripted Quest input moving the YAM arm and closing its gripper](docs/teaser.gif)
+![MuJoCo replay of scripted Quest input driving YAM to grasp a cube and lift it off the floor](docs/teaser.gif)
 
-*Rendered in MuJoCo using scripted controller input through the same clutch and Cartesian control path as live teleoperation.*
+*YAM approaches the cube, closes its gripper around it, and holds it at least 10 cm above its resting position. The MuJoCo replay uses scripted controller input through the live teleoperation control path.*
 
 ## Quick start
 
@@ -49,6 +49,6 @@ Press **Ctrl+C** in the PC terminal to exit. Tracking loss also holds the last t
 
 ## Render the teaser
 
-After setup, run `.venv/bin/python render_teaser.py` on a machine with a working MuJoCo OpenGL context. The script writes `docs/teaser.gif` and does not require a headset.
+After setup, run `.venv/bin/python render_teaser.py` on a machine with a working MuJoCo OpenGL context. The script checks that the cube stays raised throughout the final hold before writing `docs/teaser.gif`. It runs without a headset.
 
 Built with [mjlab](https://github.com/mujocolab/mjlab) and the [Berkeley RAIL Oculus Reader](https://github.com/rail-berkeley/oculus_reader).

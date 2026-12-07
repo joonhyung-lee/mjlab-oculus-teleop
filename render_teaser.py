@@ -1,6 +1,5 @@
 """Render the README teaser using scripted right Touch controller frames."""
 
-import math
 from contextlib import closing
 from pathlib import Path
 
@@ -16,50 +15,53 @@ TARGET_COLOR = (56, 235, 219)
 
 
 def render():
+    torch.manual_seed(7)
     with closing(build_env("cpu")) as env, torch.inference_mode():
         env.reset(seed=7)
         model = env.sim.mj_model
         data = env.sim.data
         render_data = mujoco.MjData(model)
         site = model.site("robot/grasp_site").id
+        cube = model.body("cube/cube").id
+        cube_geom = model.geom("cube/cube_geom").id
+        cube_x, cube_y, _ = data.xpos[0, cube].tolist()
+        resting_height = model.geom_size[cube_geom, 2]
         start = data.site_xpos[0, site].tolist()
         control = Clutch(start)
         camera = mujoco.MjvCamera()
-        camera.lookat[:] = (0.13, 0.014, 0.187)
-        camera.distance = 0.98
+        camera.lookat[:] = (0.17, 0.024, 0.179)
+        camera.distance = 0.91
         camera.azimuth = 130
         camera.elevation = -27
         font = ImageFont.load_default(size=17)
 
-        # Controller-space XYZ offsets, grip, trigger and duration in seconds.
+        # World-space waypoints for the grasp site, with time to settle at each one.
         poses = (
-            ((0.0, 0.0, 0.0), True, 0.0, 0.40),
-            ((-0.11, -0.04, -0.085), True, 0.0, 1.12),
-            ((-0.11, -0.04, -0.085), True, 0.92, 0.68),
-            ((-0.05, 0.09, -0.035), True, 0.92, 1.16),
-            ((0.0, 0.0, 0.0), False, 0.0, 0.64),
-            ((0.0, 0.0, 0.0), True, 0.0, 0.16),
-            ((0.06, -0.09, 0.035), True, 0.0, 1.12),
-            ((0.06, -0.09, 0.035), False, 0.0, 0.48),
+            (start, 0.0, 0.30, "Ready"),
+            ((cube_x, cube_y, 0.135), 0.0, 1.30, "Approach"),
+            ((cube_x, cube_y, 0.045), 0.0, 1.10, "Descend"),
+            ((cube_x, cube_y, 0.045), 1.0, 0.85, "Grasp"),
+            ((cube_x, cube_y, 0.185), 1.0, 1.45, "Lift"),
+            ((cube_x, cube_y, 0.185), 1.0, 0.60, "Hold"),
         )
         images = []
         palette = None
-        previous_xyz, previous_trigger = poses[0][0], 0.0
-        generation = step = 0
+        previous_xyz, previous_trigger = (0.0, 0.0, 0.0), 0.0
+        step = 0
+        held_rise = float("inf")
         with mujoco.Renderer(model, width=720, height=405) as renderer:
-            for xyz, grip, trigger, duration in poses:
-                if not grip:
-                    generation += 1
+            for (x, y, z), trigger, duration, phase in poses:
+                xyz = (start[1] - y, z - start[2], start[0] - x)
                 steps = round(duration / env.step_dt)
                 for index in range(1, steps + 1):
-                    blend = (1 - math.cos(math.pi * index / steps)) / 2
+                    blend = min(1.0, index / (steps * 0.7))
                     position = tuple(
                         a + (b - a) * blend for a, b in zip(previous_xyz, xyz)
                     )
                     pressure = previous_trigger + (trigger - previous_trigger) * blend
                     control.update(
-                        Frame(position, grip, pressure),
-                        generation,
+                        Frame(position, True, pressure),
+                        0,
                         data.site_xpos[0, site].tolist(),
                     )
                     action = torch.tensor([[*control.target, control.opening]])
@@ -68,6 +70,9 @@ def render():
                         raise RuntimeError(
                             "The teaser episode reset during scripted input"
                         )
+                    rise = float(data.xpos[0, cube, 2]) - resting_height
+                    if phase == "Hold":
+                        held_rise = min(held_rise, rise)
                     step += 1
                     if step % 3:
                         continue
@@ -101,11 +106,9 @@ def render():
                         font=font,
                         anchor="lm",
                     )
-                    status = (
-                        f"Grip held   /   Trigger {pressure:.0%}"
-                        if grip
-                        else "Grip released   /   Target held"
-                    )
+                    status = f"{phase}   /   Trigger {pressure:.0%}"
+                    if phase in ("Lift", "Hold"):
+                        status = f"{phase}   /   Cube +{max(0.0, rise) * 100:.0f} cm"
                     draw.text((692, 374), status, fill="white", font=font, anchor="rm")
                     if palette is None:
                         palette = image.quantize(colors=127)
@@ -117,6 +120,11 @@ def render():
                     )
                 previous_xyz, previous_trigger = xyz, trigger
 
+        if held_rise < 0.10:
+            raise RuntimeError(f"Cube rose only {held_rise:.3f} m during the hold")
+        print(
+            f"Cube held at least {held_rise * 100:.1f} cm above its resting position."
+        )
         OUTPUT.parent.mkdir(exist_ok=True)
         images[0].save(
             OUTPUT,
