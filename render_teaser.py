@@ -3,14 +3,16 @@
 from contextlib import closing
 from pathlib import Path
 
-import mujoco
+import numpy as np
 import torch
+from mjlab.viewer.offscreen_renderer import OffscreenRenderer
+from mjlab.viewer.viewer_config import ViewerConfig
 from PIL import Image, ImageDraw, ImageFont
 
 from quest import Clutch, Frame
 from teleop import build_env
 
-OUTPUT = Path(__file__).resolve().parent / "docs" / "teaser.gif"
+OUTPUT = Path(__file__).resolve().parent / "docs" / "yam-ego.gif"
 TARGET_COLOR = (56, 235, 219)
 
 
@@ -20,7 +22,6 @@ def render():
         env.reset(seed=7)
         model = env.sim.mj_model
         data = env.sim.data
-        render_data = mujoco.MjData(model)
         site = model.site("robot/grasp_site").id
         cube = model.body("cube/cube").id
         cube_geom = model.geom("cube/cube_geom").id
@@ -28,11 +29,17 @@ def render():
         resting_height = model.geom_size[cube_geom, 2]
         start = data.site_xpos[0, site].tolist()
         control = Clutch(start)
-        camera = mujoco.MjvCamera()
-        camera.lookat[:] = (0.17, 0.024, 0.179)
-        camera.distance = 0.91
-        camera.azimuth = 130
-        camera.elevation = -27
+        camera = ViewerConfig(
+            width=720,
+            height=405,
+            distance=0.70,
+            azimuth=144,
+            elevation=-45,
+            lookat=(0.27, 0.02, 0.12),
+            fovy=54,
+            site_group=(0,) * 6,
+            enable_reflections=False,
+        )
         font = ImageFont.load_default(size=17)
 
         # World-space waypoints for the grasp site, with time to settle at each one.
@@ -49,7 +56,16 @@ def render():
         previous_xyz, previous_trigger = (0.0, 0.0, 0.0), 0.0
         step = 0
         held_rise = float("inf")
-        with mujoco.Renderer(model, width=720, height=405) as renderer:
+
+        def draw_target(visualizer):
+            visualizer.add_sphere(
+                np.asarray(control.target),
+                0.008,
+                tuple(channel / 255 for channel in TARGET_COLOR) + (1.0,),
+            )
+
+        with closing(OffscreenRenderer(model, camera, env.scene)) as renderer:
+            renderer.initialize()
             for (x, y, z), trigger, duration, phase in poses:
                 xyz = (start[1] - y, z - start[2], start[0] - x)
                 steps = round(duration / env.step_dt)
@@ -77,22 +93,7 @@ def render():
                     if step % 3:
                         continue
 
-                    render_data.qpos[:] = data.qpos[0].numpy()
-                    render_data.mocap_pos[:] = data.mocap_pos[0].numpy()
-                    render_data.mocap_quat[:] = data.mocap_quat[0].numpy()
-                    mujoco.mj_forward(model, render_data)
-                    renderer.update_scene(render_data, camera=camera)
-                    scene = renderer.scene
-                    mujoco.mjv_initGeom(
-                        scene.geoms[scene.ngeom],
-                        mujoco.mjtGeom.mjGEOM_SPHERE,
-                        (0.009, 0.009, 0.009),
-                        control.target,
-                        (1, 0, 0, 0, 1, 0, 0, 0, 1),
-                        (*[channel / 255 for channel in TARGET_COLOR], 1.0),
-                    )
-                    scene.geoms[scene.ngeom].emission = 1.0
-                    scene.ngeom += 1
+                    renderer.update(data, debug_vis_callback=draw_target)
                     image = Image.fromarray(renderer.render())
                     draw = ImageDraw.Draw(image)
                     draw.rounded_rectangle(
