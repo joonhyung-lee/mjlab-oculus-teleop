@@ -26,7 +26,8 @@ class Teleop:
         if robot.pads:
             from octeleop.tactile import Skin
 
-            self.skin = Skin(self.env, robot.pads)
+            pads = {side: f"robot/{pad}" for side, pad in robot.pads.items()}
+            self.skin = Skin(self.env.sim.mj_model, self.env.sim.data, pads)
         self.start = self.snapshot()
 
     def tip(self):

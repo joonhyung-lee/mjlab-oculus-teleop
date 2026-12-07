@@ -161,6 +161,20 @@ Each YAM fingertip carries a 16 × 16 taxel grid (10 × 10 mm) using MuJoCo's na
 
 The gel layer exists because a rigid box-on-box contact patch is smaller than the taxel spacing, so taxels on the bare face rarely land inside it. G1's stock hand has no skin.
 
+## Handheld grippers on a tabletop
+
+`octeleop/tabletop.py` puts two official [specialist](https://github.com/specialist-ai/specialist_description) handheld grippers (MIT, MuJoCo MJCF with convex finger hulls) over a desk, the way a person holds them. There is no robot arm. Each gripper is welded to a mocap setpoint, and each fingertip's curved grip tape carries a 16 × 16 tactile patch, ray-cast onto the tape. The 20 taxels that miss the rounded tip read 0. The room, physics settings and episode files follow specialist_sim. The desk top is at 0.70 m, and a hand's state is [base-tag position, wxyz, openness (rad)] at 100 Hz, so a specialist_sim episode replays with no offset.
+
+```bash
+python -m octeleop.tabletop out.mp4   # scripted episode: right hand puts the cube on the tape, left hand lifts the tube
+```
+
+This writes `out.npz` (specialist_sim's episode layout) and `out.mp4`. The video shows the desk, the right wrist camera, and all four fingertip maps with each tip's contact force.
+
+The gripper is welded to its setpoint instead of being a mocap body's child. A mocap child has no velocity, and MuJoCo friction acts on velocity, so the fingers would slide past a squeezed cube while the hand rises.
+
+The PolyUMI gripper is not included. Its CAD is published only on Onshape, and the PolyUMI repository has no mesh.
+
 ## Render the previews
 
 `render.py` replays scripted controller input, captures mjlab Viser in headless Chromium, and writes 960 × 540 GIFs to `docs/`.

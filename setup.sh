@@ -53,7 +53,8 @@ export UV_PROJECT_ENVIRONMENT="$PWD/.venv"
 uv sync --project "$src" --python 3.11 --frozen --no-dev --extra "$backend" --inexact
 py="$PWD/.venv/bin/python"
 # ponytail: lerobot pins numpy<2.3, so each run re-syncs numpy and pip downgrades it again (seconds, cached).
-uv pip install --python "$py" --quiet "lerobot==0.4.4"
+uv pip install --python "$py" --quiet "lerobot==0.4.4" \
+  "specialist-description @ git+https://github.com/specialist-ai/specialist_description@56985a8b32018929b07f337bb0a5602e9b8d6f7a"
 
 if [[ "$mode" != --smoke ]]; then
   apk="$cache/teleop-debug.apk"

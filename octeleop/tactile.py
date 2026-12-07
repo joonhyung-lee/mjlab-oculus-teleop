@@ -13,49 +13,58 @@ SKIN = 0.0015
 PAD_FACE_Y, PAD_HALF_WIDTH, PAD_Z = -0.0004 + SKIN, 0.005, (0.074, 0.084)
 
 
+def faces(rows, cols):
+    """Triangles that make a row-major rows x cols vertex grid a mesh."""
+    quads = [
+        (r * cols + c, r * cols + c + 1, (r + 1) * cols + c + 1, (r + 1) * cols + c)
+        for r in range(rows - 1)
+        for c in range(cols - 1)
+    ]
+    return np.array([tri for a, b, c, d in quads for tri in ((a, b, c), (a, c, d))])
+
+
 def grid():
-    """Taxel vertices (ROWS*COLS, 3) in the pad body frame and the triangle faces that make them a mesh."""
+    """YAM taxel vertices (ROWS*COLS, 3) in the pad body frame and their mesh faces."""
     xs = np.linspace(-PAD_HALF_WIDTH, PAD_HALF_WIDTH, COLS)
     zs = np.linspace(*PAD_Z, ROWS)
-    verts = np.array([(x, PAD_FACE_Y, z) for z in zs for x in xs])
-    quads = [
-        (r * COLS + c, r * COLS + c + 1, (r + 1) * COLS + c + 1, (r + 1) * COLS + c)
-        for r in range(ROWS - 1)
-        for c in range(COLS - 1)
-    ]
-    faces = np.array([tri for a, b, c, d in quads for tri in ((a, b, c), (a, c, d))])
-    return verts, faces
+    return np.array([(x, PAD_FACE_Y, z) for z in zs for x in xs]), faces(ROWS, COLS)
+
+
+def add_patch(spec, body, name, verts, rows=ROWS, cols=COLS):
+    """One tactile sensor `{name}_tactile` whose taxels are `verts` (rows*cols, 3, row-major) in `body`'s frame.
+    MuJoCo re-centers a mesh; a dedicated non-colliding mesh geom absorbs that into its frame."""
+    import mujoco
+
+    spec.add_mesh(
+        name=f"{name}_taxels",
+        uservert=np.asarray(verts).ravel().tolist(),
+        userface=faces(rows, cols).ravel().tolist(),
+        inertia=mujoco.mjtMeshInertia.mjMESH_INERTIA_SHELL,
+    )
+    body.add_geom(
+        name=f"{name}_skin",
+        type=mujoco.mjtGeom.mjGEOM_MESH,
+        meshname=f"{name}_taxels",
+        contype=0,
+        conaffinity=0,
+        density=0,
+        group=5,
+    )
+    spec.add_sensor(
+        name=f"{name}_tactile",
+        type=mujoco.mjtSensor.mjSENS_TACTILE,
+        objtype=mujoco.mjtObj.mjOBJ_MESH,
+        objname=f"{name}_taxels",
+        reftype=mujoco.mjtObj.mjOBJ_GEOM,
+        refname=f"{name}_skin",
+    )
 
 
 def add_skin(spec, pads):
-    """Add one tactile sensor per pad body. MuJoCo re-centers the mesh; a mesh geom absorbs that into its frame."""
-    import mujoco
-
-    verts, faces = grid()
+    """YAM: one tactile patch on each pad body."""
+    verts, _ = grid()
     for pad in pads:
-        spec.add_mesh(
-            name=f"{pad}_taxels",
-            uservert=verts.ravel().tolist(),
-            userface=faces.ravel().tolist(),
-            inertia=mujoco.mjtMeshInertia.mjMESH_INERTIA_SHELL,
-        )
-        spec.body(pad).add_geom(
-            name=f"{pad}_skin",
-            type=mujoco.mjtGeom.mjGEOM_MESH,
-            meshname=f"{pad}_taxels",
-            contype=0,
-            conaffinity=0,
-            density=0,
-            group=5,
-        )
-        spec.add_sensor(
-            name=f"{pad}_tactile",
-            type=mujoco.mjtSensor.mjSENS_TACTILE,
-            objtype=mujoco.mjtObj.mjOBJ_MESH,
-            objname=f"{pad}_taxels",
-            reftype=mujoco.mjtObj.mjOBJ_GEOM,
-            refname=f"{pad}_skin",
-        )
+        add_patch(spec, spec.body(pad), pad, verts)
     return spec
 
 
@@ -68,20 +77,24 @@ def colorize(depth, vmax=1.5):
     return (LIGHT + (DARK - LIGHT) * t[..., None]).astype(np.uint8)
 
 
-class Skin:
-    """Reads the pad depth maps and taxel world positions from a running env. pads: {side: body}."""
+def _host(x):
+    """One world of a batched torch array (mjlab), or a plain MjData array as is."""
+    return x[0].cpu().numpy() if hasattr(x, "cpu") else np.asarray(x)
 
-    def __init__(self, env, pads):
-        m = env.sim.mj_model
-        self.sides = list(pads)
-        pads = list(pads.values())
-        self.adr = [int(m.sensor_adr[m.sensor(f"robot/{p}_tactile").id]) for p in pads]
-        self.geom = [m.geom(f"robot/{p}_skin").id for p in pads]
-        mesh = [m.mesh(f"robot/{p}_taxels").id for p in pads]
-        self.local = [m.mesh_vert[m.mesh_vertadr[i] : m.mesh_vertadr[i] + ROWS * COLS] for i in mesh]
-        # Compiled vertex order may differ from grid(); sort taxels back into (row, col) by their pad-frame position.
-        self.order = [self._order(m, g, v) for g, v in zip(self.geom, self.local)]
-        self.data = env.sim.data
+
+class Skin:
+    """Reads tactile maps and taxel world positions. patches: {side: patch name as compiled, e.g. "robot/lf_down"};
+    data: an mjlab sim.data (batched torch) or a mujoco.MjData."""
+
+    def __init__(self, model, data, patches, rows=ROWS, cols=COLS):
+        self.sides, self.data, self.shape = list(patches), data, (rows, cols)
+        names = list(patches.values())
+        self.adr = [int(model.sensor_adr[model.sensor(f"{p}_tactile").id]) for p in names]
+        self.geom = [model.geom(f"{p}_skin").id for p in names]
+        mesh = [model.mesh(f"{p}_taxels").id for p in names]
+        self.local = [model.mesh_vert[model.mesh_vertadr[i] : model.mesh_vertadr[i] + rows * cols] for i in mesh]
+        # Compiled vertex order may differ from ours; sort taxels back into (row, col) by their body-frame position.
+        self.order = [self._order(model, g, v) for g, v in zip(self.geom, self.local)]
 
     @staticmethod
     def _order(m, geom, local):
@@ -89,23 +102,21 @@ class Skin:
 
         rot = np.zeros(9)
         mujoco.mju_quat2Mat(rot, m.geom_quat[geom])
-        body = local @ rot.reshape(3, 3).T + m.geom_pos[geom]
+        body = (local @ rot.reshape(3, 3).T + m.geom_pos[geom]).round(6)
         return np.lexsort((body[:, 0], body[:, 2]))  # rows by z, then columns by x
 
     def maps(self):
-        """{side: (ROWS, COLS) float32 gel compression in mm}."""
-        data = self.data.sensordata[0].cpu().numpy()
-        n = ROWS * COLS
+        """{side: (rows, cols) float32 gel compression in mm}."""
+        data, n = _host(self.data.sensordata), self.shape[0] * self.shape[1]
         return {
-            side: (data[adr : adr + n][order] * 1e3).reshape(ROWS, COLS).astype(np.float32)
+            side: (data[adr : adr + n][order] * 1e3).reshape(self.shape).astype(np.float32)
             for side, adr, order in zip(self.sides, self.adr, self.order)
         }
 
     def points(self):
-        """{side: (ROWS*COLS, 3) taxel world positions}, in the same order as maps()."""
-        out = {}
-        for side, geom, local, order in zip(self.sides, self.geom, self.local, self.order):
-            pos = self.data.geom_xpos[0, geom].cpu().numpy()
-            rot = self.data.geom_xmat[0, geom].cpu().numpy().reshape(3, 3)
-            out[side] = (local @ rot.T + pos)[order]
-        return out
+        """{side: (rows*cols, 3) taxel world positions}, in the same order as maps()."""
+        xpos, xmat = _host(self.data.geom_xpos), _host(self.data.geom_xmat)
+        return {
+            side: (local @ xmat[geom].reshape(3, 3).T + xpos[geom])[order]
+            for side, geom, local, order in zip(self.sides, self.geom, self.local, self.order)
+        }
