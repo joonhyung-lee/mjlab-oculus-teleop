@@ -4,7 +4,7 @@ Control a simulated YAM arm with a Quest 2 right Touch controller over USB. The 
 
 ![YAM picks up a cube from the operator's viewpoint](docs/yam-ego.gif)
 
-**YAM cube lift.** Operator-eye view rendered with mjlab. Scripted Quest input lifts the cube about 13 cm. [External view](docs/teaser.gif)
+**YAM cube lift.** Operator-eye view with an external inset. Scripted Quest input lifts the cube about 13 cm.
 
 ![Unitree G1 reaches and sweeps its right palm from its head camera](docs/g1-ego.gif)
 
@@ -26,6 +26,13 @@ Run `bash setup.sh --smoke` for a headset-free physics check or `bash setup.sh -
 
 ## Render the previews
 
-After setup, with a working MuJoCo OpenGL context, run `.venv/bin/python render_teaser.py` for YAM or `.venv/bin/python render_g1.py` for G1. Both use mjlab's offscreen renderer with MuJoCo and write GIFs to `docs/`.
+Both scripts capture mjlab Viser in headless Chromium and write 960 × 540 GIFs to `docs/`.
+
+```bash
+uv pip install --python .venv/bin/python playwright
+.venv/bin/python -m playwright install chromium
+.venv/bin/python render_teaser.py
+.venv/bin/python render_g1.py
+```
 
 [mjlab](https://github.com/mujocolab/mjlab) · [RAIL Oculus Reader](https://github.com/rail-berkeley/oculus_reader)

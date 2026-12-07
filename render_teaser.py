@@ -3,17 +3,13 @@
 from contextlib import closing
 from pathlib import Path
 
-import numpy as np
 import torch
-from mjlab.viewer.offscreen_renderer import OffscreenRenderer
-from mjlab.viewer.viewer_config import ViewerConfig
-from PIL import Image, ImageDraw, ImageFont
 
+from capture_viser import INSET_SIZE, compose, look_at, save_gif, viser_capture
 from quest import Clutch, Frame
 from teleop import build_env
 
 OUTPUT = Path(__file__).resolve().parent / "docs" / "yam-ego.gif"
-TARGET_COLOR = (56, 235, 219)
 
 
 def render():
@@ -29,18 +25,8 @@ def render():
         resting_height = model.geom_size[cube_geom, 2]
         start = data.site_xpos[0, site].tolist()
         control = Clutch(start)
-        camera = ViewerConfig(
-            width=720,
-            height=405,
-            distance=0.70,
-            azimuth=144,
-            elevation=-45,
-            lookat=(0.27, 0.02, 0.12),
-            fovy=54,
-            site_group=(0,) * 6,
-            enable_reflections=False,
-        )
-        font = ImageFont.load_default(size=17)
+        ego = look_at((0.67, -0.28, 0.63), (0.28, 0.015, 0.13), 47)
+        external = look_at((0.73, -0.50, 0.49), (0.15, 0.03, 0.20), 40)
 
         # World-space waypoints for the grasp site, with time to settle at each one.
         poses = (
@@ -52,20 +38,11 @@ def render():
             ((cube_x, cube_y, 0.185), 1.0, 0.60, "Hold"),
         )
         images = []
-        palette = None
         previous_xyz, previous_trigger = (0.0, 0.0, 0.0), 0.0
         step = 0
         held_rise = float("inf")
 
-        def draw_target(visualizer):
-            visualizer.add_sphere(
-                np.asarray(control.target),
-                0.008,
-                tuple(channel / 255 for channel in TARGET_COLOR) + (1.0,),
-            )
-
-        with closing(OffscreenRenderer(model, camera, env.scene)) as renderer:
-            renderer.initialize()
+        with viser_capture(model) as (scene, target, capture):
             for (x, y, z), trigger, duration, phase in poses:
                 xyz = (start[1] - y, z - start[2], start[0] - x)
                 steps = round(duration / env.step_dt)
@@ -93,31 +70,19 @@ def render():
                     if step % 3:
                         continue
 
-                    renderer.update(data, debug_vis_callback=draw_target)
-                    image = Image.fromarray(renderer.render())
-                    draw = ImageDraw.Draw(image)
-                    draw.rounded_rectangle(
-                        (16, 359, 704, 389), radius=8, fill="#101b24"
-                    )
-                    draw.ellipse((27, 369, 37, 379), fill=TARGET_COLOR)
-                    draw.text(
-                        (46, 374),
-                        "Cartesian target",
-                        fill="white",
-                        font=font,
-                        anchor="lm",
-                    )
+                    scene.update(data)
+                    scene.refresh_visualization()
+                    target.position = control.target
                     status = f"{phase}   /   Trigger {pressure:.0%}"
                     if phase in ("Lift", "Hold"):
                         status = f"{phase}   /   Cube +{max(0.0, rise) * 100:.0f} cm"
-                    draw.text((692, 374), status, fill="white", font=font, anchor="rm")
-                    if palette is None:
-                        palette = image.quantize(colors=127)
-                        palette.putpalette(
-                            palette.getpalette()[: 127 * 3] + list(TARGET_COLOR)
-                        )
                     images.append(
-                        image.quantize(palette=palette, dither=Image.Dither.NONE)
+                        compose(
+                            capture(ego),
+                            capture(external, INSET_SIZE),
+                            "YAM  /  Operator view",
+                            status,
+                        )
                     )
                 previous_xyz, previous_trigger = xyz, trigger
 
@@ -126,15 +91,7 @@ def render():
         print(
             f"Cube held at least {held_rise * 100:.1f} cm above its resting position."
         )
-        OUTPUT.parent.mkdir(exist_ok=True)
-        images[0].save(
-            OUTPUT,
-            save_all=True,
-            append_images=images[1:],
-            duration=round(3_000 * env.step_dt),
-            loop=0,
-            optimize=True,
-        )
+        save_gif(OUTPUT, images, round(3_000 * env.step_dt))
 
 
 if __name__ == "__main__":

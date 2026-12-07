@@ -2,6 +2,7 @@
 
 from contextlib import closing
 from dataclasses import replace
+from math import radians
 from pathlib import Path
 
 import numpy as np
@@ -11,10 +12,8 @@ from mjlab.envs import ManagerBasedRlEnv, ManagerBasedRlEnvCfg
 from mjlab.envs.mdp.actions import DifferentialIKActionCfg
 from mjlab.scene import SceneCfg
 from mjlab.terrains import TerrainEntityCfg
-from mjlab.viewer.offscreen_renderer import OffscreenRenderer
-from mjlab.viewer.viewer_config import ViewerConfig
-from PIL import Image, ImageDraw, ImageFont
 
+from capture_viser import INSET_SIZE, compose, look_at, save_gif, viser_capture
 from quest import Clutch, Frame
 
 OUTPUT = Path(__file__).resolve().parent / "docs" / "g1-ego.gif"
@@ -27,7 +26,7 @@ def g1_spec():
     spec.body("pelvis").pos[:] = 0
     torso = spec.body("torso_link")
     torso.add_camera(
-        name="ego", pos=(0.10, 0, 0.43), xyaxes=(0, -1, 0, 0.84, 0, 0.54), fovy=69
+        name="ego", pos=(0.10, 0, 0.43), xyaxes=(0, -1, 0, 0.88, 0, 0.48), fovy=61
     )
     return spec
 
@@ -67,18 +66,10 @@ def render():
         palm = model.site("robot/right_palm").id
         start = data.site_xpos[0, palm].clone()
         control = Clutch(start.tolist())
-        view = ViewerConfig(
-            width=720,
-            height=405,
-            distance=2.05,
-            elevation=-14,
-            azimuth=153,
-            lookat=(0.10, 0, 0.65),
-            site_group=(0,) * 6,
-            geom_group=(1, 1, 1, 0, 0, 0),
-            enable_reflections=False,
-        )
-        font = ImageFont.load_default(size=17)
+        camera = model.camera("robot/ego").id
+        camera_axes = np.diag((1, -1, -1))
+        fov = radians(float(model.cam_fovy[camera]))
+        external = look_at((1.72, -0.78, 1.13), (0.10, 0, 0.68), 45)
         frames = []
         poses = (
             ((0.0, 0.0, 0.0), "Ready", 24),
@@ -89,13 +80,7 @@ def render():
         )
         previous = (0.0, 0.0, 0.0)
 
-        def draw_target(visualizer):
-            visualizer.add_sphere(
-                np.asarray(control.target), 0.012, (0.20, 0.9, 0.8, 1)
-            )
-
-        with closing(OffscreenRenderer(model, view, env.scene)) as renderer:
-            renderer.initialize()
+        with viser_capture(model) as (scene, target, capture):
             for goal, phase, steps in poses:
                 for index in range(steps):
                     t = min(1, index / (0.7 * steps))
@@ -106,29 +91,21 @@ def render():
                     env.step(torch.tensor([control.target]))
                     if index % 3:
                         continue
-                    renderer.update(
-                        data, debug_vis_callback=draw_target, camera="robot/ego"
+                    scene.update(data)
+                    scene.refresh_visualization()
+                    target.position = control.target
+                    position = data.cam_xpos[0, camera].numpy()
+                    rotation = (
+                        data.cam_xmat[0, camera].numpy().reshape(3, 3) @ camera_axes
                     )
-                    image = Image.fromarray(renderer.render())
-                    renderer.update(data)
-                    inset = Image.fromarray(renderer.render()).resize(
-                        (192, 108), Image.Resampling.LANCZOS
+                    frames.append(
+                        compose(
+                            capture((position, rotation, fov)),
+                            capture(external, INSET_SIZE),
+                            "G1  /  Head camera",
+                            phase,
+                        )
                     )
-                    image.paste(inset, (512, 16))
-                    draw = ImageDraw.Draw(image)
-                    draw.rectangle((511, 15, 704, 124), outline="#8baaab", width=1)
-                    draw.rounded_rectangle(
-                        (16, 359, 704, 389), radius=8, fill="#101b24"
-                    )
-                    draw.text(
-                        (29, 374),
-                        "G1  /  Head camera",
-                        fill="white",
-                        font=font,
-                        anchor="lm",
-                    )
-                    draw.text((692, 374), phase, fill="white", font=font, anchor="rm")
-                    frames.append(image)
                 if phase == "Hold":
                     error = (
                         (data.site_xpos[0, palm] - torch.tensor(control.target))
@@ -144,15 +121,7 @@ def render():
                             "G1 palm failed to reach the demonstration target"
                         )
                 previous = goal
-        palette = frames[0].quantize(colors=63)
-        palette.putpalette(palette.getpalette()[: 63 * 3] + [51, 230, 204])
-        frames = [
-            frame.quantize(palette=palette, dither=Image.Dither.NONE)
-            for frame in frames
-        ]
-        frames[0].save(
-            OUTPUT, save_all=True, append_images=frames[1:], duration=60, loop=0
-        )
+        save_gif(OUTPUT, frames, round(3_000 * env.step_dt))
 
 
 if __name__ == "__main__":
