@@ -60,7 +60,7 @@ def tactile_panel(server, skin, seconds=10.0, fps=50):
     import numpy as np
     from viser import uplot
 
-    from octeleop.tactile import colorize
+    from octeleop.tactile import colorize, heatmap
 
     clouds = {
         side: server.scene.add_point_cloud(
@@ -95,7 +95,7 @@ def tactile_panel(server, skin, seconds=10.0, fps=50):
         if step % 5 == 0:  # GUI widgets at 10 Hz; the 3D points follow every step
             plot.data = tuple(history)
             for side, depth in maps.items():
-                images[side].image = np.kron(colorize(depth[::-1]), np.ones((12, 12, 1), np.uint8))
+                images[side].image = heatmap(depth[::-1])
 
     return update
 

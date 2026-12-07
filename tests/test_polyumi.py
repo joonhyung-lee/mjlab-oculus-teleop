@@ -79,7 +79,8 @@ class GraspTests(unittest.TestCase):
         for target, grip, steps in (((x, y, z + 0.12), opening, 60), ((x, y, z), opening, 60), ((x, y, z), 0.0, 40)):
             for _ in range(steps):
                 teleop.step([*target, *rot6d, grip])
-        self.assertGreater(teleop.skin.maps()["left"].max(), 0.5)
+        maps = teleop.skin.maps()
+        self.assertGreater(min(maps["left"].max(), maps["right"].max()), 0.5)
         for _ in range(80):
             teleop.step([x, y, z + 0.15, *rot6d, 0.0])
         state = teleop.probe()

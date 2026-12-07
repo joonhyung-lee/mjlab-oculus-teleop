@@ -175,23 +175,25 @@ def convert(glb, out=CACHE):
     base.add_site(name="grasp_site", pos=GRASP, size=[0.004])
     base.add_site(name="tcp", pos=(MIDLINE, TIP_Y, TOP_Z), quat=(0.70710678, -0.70710678, 0, 0), size=[0.004])
     base.add_camera(name="gopro", pos=LENS, xyaxes=(1, 0, 0, 0, 0, 1), fovy=90)
-    add_patch(spec, left, "left_pad", window_taxels(spec))
+    for side in ("left", "right"):
+        add_patch(spec, bodies[f"{side}_finger"], f"{side}_pad", window_taxels(spec, side))
     path = out / "polyumi.xml"
     path.write_text(re.sub(r'meshdir="[^"]*"', 'meshdir="meshes/"', spec.to_xml()))
     (out / "source.json").write_text(json.dumps({"glb": str(glb), "parts": len(parts)}))
     return path
 
 
-def window_taxels(spec):
-    """Taxels (ROWS*COLS, 3) in the left finger frame, SKIN out from the PolyTouch window's contact face: rows run
-    up z, columns run out along the finger (+y). Rays from the gap toward -x find the face on the finger's hull."""
+def window_taxels(spec, side="left"):
+    """Taxels (ROWS*COLS, 3) in a finger's frame over the PolyTouch window's span: rows run up z, columns out along
+    the finger (+y). Rays from the gap toward -x (left) or +x (right) find the face on that finger's hull."""
     import mujoco
 
     model = spec.compile()
     data = mujoco.MjData(model)
     mujoco.mj_forward(model, data)
     starts = np.array([(MIDLINE, y, z) for z in np.linspace(*WINDOW_Z, ROWS) for y in np.linspace(*WINDOW_Y, COLS)])
-    return cast(model, data, model.geom("left_finger_collision").id, starts, np.array([-1.0, 0.0, 0.0]))[0]
+    ray = np.array([-1.0 if side == "left" else 1.0, 0.0, 0.0])
+    return cast(model, data, model.geom(f"{side}_finger_collision").id, starts, ray)[0]
 
 
 def gripper_spec(path=CACHE / "polyumi.xml"):

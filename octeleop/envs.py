@@ -217,7 +217,7 @@ ROBOTS = {
         task="Pick up the cube.",
         wrist_camera="robot/gopro",
         external_view=((0.80, -0.62, 1.22), (0.03, 0.0, 0.84)),
-        pads={"left": "left_pad"},
+        pads={"left": "left_pad", "right": "right_pad"},
         fingers={"left": "left_finger", "right": "right_finger"},
         opening=0.02737,
     ),

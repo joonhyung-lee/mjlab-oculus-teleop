@@ -5,7 +5,7 @@ import unittest
 
 import numpy as np
 
-from octeleop.tactile import COLS, ROWS, colorize, grid
+from octeleop.tactile import COLS, ROWS, colorize, grid, heatmap
 
 
 class GridTests(unittest.TestCase):
@@ -13,9 +13,10 @@ class GridTests(unittest.TestCase):
         verts, faces = grid()
         self.assertEqual(verts.shape, (ROWS * COLS, 3))
         self.assertEqual(faces.max(), ROWS * COLS - 1)
-        np.testing.assert_array_equal(
-            colorize(np.array([0.0, 1.5, 9.0])), [[244, 247, 252], [12, 44, 110], [12, 44, 110]]
-        )
+        np.testing.assert_array_equal(colorize(np.array([0.0, 1.5, 9.0])), [[245, 245, 245], [25, 0, 30], [25, 0, 30]])
+        img = heatmap(np.zeros((ROWS, COLS)), cell=10)
+        self.assertEqual(img.shape, (ROWS * 10, COLS * 10, 3))
+        self.assertEqual((img[10, 0, 0], img[11, 1, 0]), (171, 245))
         self.assertEqual(ROWS, COLS)
 
 

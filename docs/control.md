@@ -63,7 +63,7 @@ The stock G1 hand moves rigidly with the wrist. Both robots are gravity-compensa
 
 ## Tactile skin
 
-Each YAM fingertip carries a 16 × 16 taxel grid (10 × 10 mm) using MuJoCo's native `tactile` sensor. The taxels sit on a virtual 1.5 mm gel layer over the rigid pad, and each one reports how far that gel is pressed in (mm). The viewer's **Tactile** folder shows both pads as heatmaps with a rolling grip-force plot, and the taxels appear as colored points on the fingertips. Recording adds `observation.tactile.left` and `observation.tactile.right`, each 16 × 16 float32. Darker blue means deeper compression.
+Each YAM fingertip carries a 16 × 16 taxel grid (10 × 10 mm) using MuJoCo's native `tactile` sensor. The taxels sit on a virtual 1.5 mm gel layer over the rigid pad, and each one reports how far that gel is pressed in (mm). The viewer's **Tactile** folder shows both pads as heatmaps with a rolling grip-force plot, and the taxels appear as colored points on the fingertips. Recording adds `observation.tactile.left` and `observation.tactile.right`, each 16 × 16 float32. Color runs grey-white at rest through yellow, orange and red to plum and near-black at 1.5 mm, and faint 1 px lines separate the taxels.
 
 The gel layer exists because a rigid box-on-box contact patch is smaller than the taxel spacing, so taxels on the bare face rarely land inside it. G1's stock hand has no skin.
 

@@ -82,13 +82,27 @@ def add_skin(spec, pads):
     return spec
 
 
-LIGHT, DARK = np.array((244, 247, 252)), np.array((12, 44, 110))
+RAMP = np.array(((245, 245, 245), (255, 230, 120), (253, 141, 60), (220, 30, 40), (110, 0, 70), (25, 0, 30)), float)
 
 
 def colorize(depth, vmax=1.5):
-    """Depth in mm to uint8 RGB on one hue: near-white at rest, deepening to navy at vmax."""
-    t = np.clip(np.asarray(depth, dtype=float) / vmax, 0, 1) ** 0.7
-    return (LIGHT + (DARK - LIGHT) * t[..., None]).astype(np.uint8)
+    """Depth in mm to uint8 RGB: grey-white at rest, then yellow, orange, red, plum, near-black at vmax."""
+    t = np.clip(np.asarray(depth, dtype=float) / vmax, 0, 1) ** 0.7 * (len(RAMP) - 1)
+    i = np.minimum(t.astype(int), len(RAMP) - 2)
+    return (RAMP[i] + (RAMP[i + 1] - RAMP[i]) * (t - i)[..., None]).round().astype(np.uint8)
+
+
+def heatmap(depth, cell=12, mask=None, vmax=1.5, line=0.3):
+    """(rows*cell, cols*cell, 3) image of a tactile map, one cell per taxel, with faint 1 px lines (`line` of the
+    way to black) between cells; taxels outside `mask` are mid-grey."""
+    rgb = colorize(depth, vmax)
+    if mask is not None:
+        rgb[~mask] = (150, 150, 155)
+    img = np.kron(rgb, np.ones((cell, cell, 1), np.uint8))
+    edge = np.zeros(img.shape[:2], bool)
+    edge[::cell], edge[:, ::cell], edge[-1], edge[:, -1] = True, True, True, True
+    img[edge] = (img[edge] * (1 - line)).astype(np.uint8)
+    return img
 
 
 def _host(x):

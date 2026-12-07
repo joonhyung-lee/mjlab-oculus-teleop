@@ -11,7 +11,7 @@
 | `observation.state` | 8 / 29 | joint positions |
 | `observation.ee_pos` | 3 | measured `grasp_site` / `right_palm` position |
 | `observation.ee_rot6d` | 6 | measured orientation, first two rotation-matrix columns |
-| `observation.tactile.left`, `.right` | 16×16 / – | gel compression per taxel (mm); YAM both pads, PolyUMI `.left` only |
+| `observation.tactile.left`, `.right` | 16×16 / – | gel compression per taxel (mm); YAM and PolyUMI both pads |
 | `observation.images.wrist` | 240×320×3 video | D405 wrist camera / head camera |
 | `observation.images.external` | 240×320×3 video | fixed world camera |
 | `action` | 10 / 9 | commanded pose: $p^\star$ (m) and $C^\star$ in 6D, world frame (+ left-finger slide target, m) |

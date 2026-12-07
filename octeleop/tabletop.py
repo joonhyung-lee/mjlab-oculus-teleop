@@ -324,7 +324,7 @@ def render(state, out, fps=50, size=(1280, 720)):
     import mujoco
     from PIL import Image, ImageDraw, ImageFont
 
-    from octeleop.tactile import colorize
+    from octeleop.tactile import heatmap
 
     t = Tabletop(state[0])
     width, height = size
@@ -352,9 +352,8 @@ def render(state, out, fps=50, size=(1280, 720)):
             for i, key in enumerate(t.patches):
                 x, y = width - side + 8 + (i % 2) * (cell + 8), y0 + (i // 2) * (cell + 28)
                 hand, finger = key.split(".")
-                rgb = colorize(maps[key])
-                rgb[~t.masks[finger]] = (200, 200, 205)
-                canvas.paste(Image.fromarray(rgb[::-1]).resize((cell, cell), Image.NEAREST), (x, y + 20))
+                rgb = heatmap(maps[key][::-1], cell=max(1, cell // COLS), mask=t.masks[finger][::-1])
+                canvas.paste(Image.fromarray(rgb), (x, y + 20))
                 draw.text((x, y), f"{hand} hand {finger} tip {force[key]:3.0f} N", font=font, fill=(20, 20, 20))
             draw.text((10, 8), f"t = {k * ROW_DT:4.2f} s", font=font, fill=(20, 20, 20))
             writer.append_data(np.asarray(canvas))
