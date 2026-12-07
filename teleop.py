@@ -64,7 +64,7 @@ def tactile_panel(server, skin, seconds=10.0, fps=50):
 
     clouds = {
         side: server.scene.add_point_cloud(
-            f"/tactile/{side}", points=pts, colors=colorize(np.zeros(len(pts))), point_size=0.0018
+            f"/tactile/{side}", points=pts, colors=colorize(np.zeros(len(pts))), point_size=0.0007
         )
         for side, pts in skin.points().items()
     }
@@ -95,7 +95,7 @@ def tactile_panel(server, skin, seconds=10.0, fps=50):
         if step % 5 == 0:  # GUI widgets at 10 Hz; the 3D points follow every step
             plot.data = tuple(history)
             for side, depth in maps.items():
-                images[side].image = np.kron(colorize(depth[::-1]), np.ones((8, 8, 1), np.uint8))  # fingertip up
+                images[side].image = np.kron(colorize(depth[::-1]), np.ones((12, 12, 1), np.uint8))
 
     return update
 

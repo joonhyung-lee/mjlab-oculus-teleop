@@ -15,8 +15,9 @@ class GridTests(unittest.TestCase):
         self.assertEqual(verts.shape, (ROWS * COLS, 3))
         self.assertEqual(faces.max(), ROWS * COLS - 1)
         np.testing.assert_array_equal(
-            colorize(np.array([0.0, 2.0, 9.0])), [[18, 24, 38], [250, 230, 70], [250, 230, 70]]
+            colorize(np.array([0.0, 1.5, 9.0])), [[244, 247, 252], [12, 44, 110], [12, 44, 110]]
         )
+        self.assertEqual(ROWS, COLS)
 
 
 @unittest.skipUnless(importlib.util.find_spec("mjlab"), "needs mjlab")

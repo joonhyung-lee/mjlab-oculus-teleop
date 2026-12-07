@@ -107,8 +107,8 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(rows[0]["observation.state"].shape, (8,))
         self.assertEqual(rows[0]["action"].shape, (4,))
         self.assertEqual(rows[0]["action.joint"].shape, (8,))
-        self.assertEqual(rows[0]["observation.tactile.left"].shape, (24, 6))
-        self.assertEqual(rows[0]["observation.tactile.right"].shape, (24, 6))
+        self.assertEqual(rows[0]["observation.tactile.left"].shape, (16, 16))
+        self.assertEqual(rows[0]["observation.tactile.right"].shape, (16, 16))
         for key in ds.meta.video_keys:
             image = rows[0][key]
             self.assertEqual(tuple(image.shape), (3, 240, 320))

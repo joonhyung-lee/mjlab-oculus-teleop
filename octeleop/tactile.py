@@ -1,15 +1,16 @@
-"""Simulated fingertip tactile skin: MuJoCo's native tactile sensor on a taxel grid over each gripper pad.
+"""Simulated fingertip tactile skin: MuJoCo's native tactile sensor on an N x N taxel patch at each fingertip.
 
-Taxels sit on the outer surface of a virtual gel layer SKIN thick over the rigid pad face. Each reports how deep it sits
-inside whatever touches the pad, i.e. how far the gel is pressed in, so a pad map is a (ROWS, COLS) image in mm.
+The patch is the distal 10 x 10 mm of the YAM pad box (lf_down4/rf_down4, gripping face at local y = -0.4 mm). Taxels
+sit on a virtual gel layer SKIN thick over that face, because a rigid box-on-box contact patch is smaller than the taxel
+spacing. Each taxel reports how far the gel is pressed in, so a pad map is an (N, N) image in mm.
 """
 
 import numpy as np
 
-ROWS, COLS = 24, 6  # along the finger, across the pad
-SKIN = 0.0015  # gel thickness in m; a rigid box-on-box contact patch is too small for taxels on the face itself
-# YAM pad box lf_down4/rf_down4: gripping face at local y = -0.4 mm, 12 mm wide, z from 6 mm to 86 mm.
-PAD_FACE_Y, PAD_HALF_WIDTH, PAD_Z = -0.0004 + SKIN, 0.005, (0.008, 0.084)
+N = 16
+ROWS = COLS = N
+SKIN = 0.0015
+PAD_FACE_Y, PAD_HALF_WIDTH, PAD_Z = -0.0004 + SKIN, 0.005, (0.074, 0.084)
 
 
 def grid():
@@ -58,12 +59,13 @@ def add_skin(spec, pads):
     return spec
 
 
-def colorize(depth, vmax=2.0):
-    """(..., ) depth in mm to (..., 3) uint8 RGB: dark navy at rest, through teal, to yellow at vmax."""
-    stops = np.array([(18, 24, 38), (32, 94, 140), (40, 160, 150), (140, 205, 90), (250, 230, 70)], dtype=float)
-    t = np.clip(np.asarray(depth) / vmax, 0, 1) * (len(stops) - 1)
-    i = np.minimum(t.astype(int), len(stops) - 2)
-    return (stops[i] + (stops[i + 1] - stops[i]) * (t - i)[..., None]).astype(np.uint8)
+LIGHT, DARK = np.array((244, 247, 252)), np.array((12, 44, 110))
+
+
+def colorize(depth, vmax=1.5):
+    """Depth in mm to uint8 RGB on one hue: near-white at rest, deepening to navy at vmax."""
+    t = np.clip(np.asarray(depth, dtype=float) / vmax, 0, 1) ** 0.7
+    return (LIGHT + (DARK - LIGHT) * t[..., None]).astype(np.uint8)
 
 
 class Skin:
