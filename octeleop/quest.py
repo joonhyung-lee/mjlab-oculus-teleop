@@ -1,4 +1,4 @@
-"""Read the RAIL Quest APK's raw ADB log stream. Distances are in meters."""
+"""Right Touch input: parse the RAIL Quest APK's ADB log stream and clutch it into a target. Meters."""
 
 import math
 import subprocess
@@ -58,18 +58,7 @@ class QuestStream:
 
     def __enter__(self):
         self.proc = subprocess.Popen(
-            [
-                "adb",
-                "-s",
-                self.serial,
-                "logcat",
-                "-T",
-                "1",
-                "-v",
-                "raw",
-                "wE9ryARX:V",
-                "*:S",
-            ],
+            ["adb", "-s", self.serial, "logcat", "-T", "1", "-v", "raw", "wE9ryARX:V", "*:S"],
             stdout=subprocess.PIPE,
             text=True,
             errors="replace",
@@ -86,20 +75,13 @@ class QuestStream:
             now = time.monotonic()
             with self.lock:
                 # A release, dropped hand or long gap may happen between sim steps.
-                if (
-                    self.latest is None
-                    or frame is None
-                    or not frame.grip
-                    or now - self.updated > TRACKING_TIMEOUT
-                ):
+                if self.latest is None or frame is None or not frame.grip or now - self.updated > TRACKING_TIMEOUT:
                     self.generation += 1
                 self.latest, self.updated = frame, now
 
     def sample(self):
         if self.proc.poll() is not None:
-            raise RuntimeError(
-                "ADB stream ended. Reconnect the headset and rerun setup.sh."
-            )
+            raise RuntimeError("ADB stream ended. Reconnect the headset and rerun setup.sh.")
         with self.lock:
             fresh = time.monotonic() - self.updated <= TRACKING_TIMEOUT
             return self.latest if fresh else None, self.generation
@@ -116,6 +98,8 @@ class QuestStream:
 
 
 class Clutch:
+    """Latch tip and controller on grip press; while held, target = anchor + R (h - h0)."""
+
     def __init__(self, initial):
         self.target = tuple(initial)
         self.origin = None

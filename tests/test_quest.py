@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from quest import Clutch, Frame, QuestStream, parse_frame
+from octeleop.quest import Clutch, Frame, QuestStream, parse_frame
 
 PACKET = "r:1 0 0 0.1 0 1 0 0.2 0 0 1 -0.3 0 0 0 1&R,RG,rightTrig 0.75"
 
@@ -44,18 +44,18 @@ class QuestTests(unittest.TestCase):
         # Drive the actual subprocess transport with one recorded-format packet.
         with tempfile.TemporaryDirectory() as folder:
             adb = Path(folder, "adb")
-            adb.write_text(
-                "#!/bin/sh\nprintf '%s\\n' '" + PACKET + "'\nexec sleep 10\n"
-            )
+            adb.write_text("#!/bin/sh\nprintf '%s\\n' '" + PACKET + "'\nexec sleep 10\n")
             adb.chmod(0o755)
-            with patch.dict(os.environ, PATH=folder + os.pathsep + os.environ["PATH"]):
-                with QuestStream("fixture") as stream:
-                    deadline = time.monotonic() + 2
-                    while stream.sample()[0] is None and time.monotonic() < deadline:
-                        time.sleep(0.005)
-                    self.assertEqual(stream.sample()[0], parse_frame(PACKET))
-                    time.sleep(0.4)
-                    self.assertIsNone(stream.sample()[0])
+            with (
+                patch.dict(os.environ, PATH=folder + os.pathsep + os.environ["PATH"]),
+                QuestStream("fixture") as stream,
+            ):
+                deadline = time.monotonic() + 2
+                while stream.sample()[0] is None and time.monotonic() < deadline:
+                    time.sleep(0.005)
+                self.assertEqual(stream.sample()[0], parse_frame(PACKET))
+                time.sleep(0.4)
+                self.assertIsNone(stream.sample()[0])
 
 
 if __name__ == "__main__":

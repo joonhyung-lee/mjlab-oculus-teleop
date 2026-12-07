@@ -1,0 +1,132 @@
+"""Render the README previews from scripted right Touch input: python render.py [yam] [g1]."""
+
+import sys
+from contextlib import closing
+from math import atan, radians
+from pathlib import Path
+
+import torch
+
+from octeleop.capture import INSET_SIZE, compose, look_at, mj_camera, save_gif, viser_capture
+from octeleop.envs import g1_env, reset, yam_env
+from octeleop.quest import Clutch, Frame
+
+DOCS = Path(__file__).resolve().parent / "docs"
+
+
+def render_yam():
+    torch.manual_seed(7)
+    with closing(yam_env("cpu")) as env, torch.inference_mode():
+        env.reset(seed=7)
+        model, data = env.sim.mj_model, env.sim.data
+        site = model.site("robot/grasp_site").id
+        cube = model.body("cube/cube").id
+        cube_x, cube_y, _ = data.xpos[0, cube].tolist()
+        resting_height = model.geom_size[model.geom("cube/cube_geom").id, 2]
+        start = data.site_xpos[0, site].tolist()
+        control = Clutch(start)
+        wrist = model.camera("robot/camera_d405").id
+        fov = 2 * atan(model.cam_sensorsize[wrist, 1] / (2 * model.cam_intrinsic[wrist, 1]))
+        external = look_at((0.73, -0.50, 0.49), (0.15, 0.03, 0.20), 40)
+
+        # World-space waypoints for the grasp site, with time to settle at each one.
+        poses = (
+            (start, 0.0, 0.30, "Ready"),
+            ((cube_x, cube_y, 0.135), 0.0, 1.30, "Approach"),
+            ((cube_x, cube_y, 0.045), 0.0, 1.10, "Descend"),
+            ((cube_x, cube_y, 0.045), 1.0, 0.85, "Grasp"),
+            ((cube_x, cube_y, 0.185), 1.0, 1.45, "Lift"),
+            ((cube_x, cube_y, 0.185), 1.0, 0.60, "Hold"),
+        )
+        images = []
+        previous_xyz, previous_trigger = (0.0, 0.0, 0.0), 0.0
+        step = 0
+        held_rise = float("inf")
+
+        with viser_capture(model) as (scene, target, capture):
+            for (x, y, z), trigger, duration, phase in poses:
+                # Inverse of the clutch map: world waypoint to controller displacement.
+                xyz = (start[1] - y, z - start[2], start[0] - x)
+                steps = round(duration / env.step_dt)
+                for index in range(1, steps + 1):
+                    blend = min(1.0, index / (steps * 0.7))
+                    position = tuple(a + (b - a) * blend for a, b in zip(previous_xyz, xyz))
+                    pressure = previous_trigger + (trigger - previous_trigger) * blend
+                    control.update(Frame(position, True, pressure), 0, data.site_xpos[0, site].tolist())
+                    _, _, terminated, truncated, _ = env.step(torch.tensor([[*control.target, control.opening]]))
+                    if bool(terminated[0] | truncated[0]):
+                        raise RuntimeError("The teaser episode reset during scripted input")
+                    rise = float(data.xpos[0, cube, 2]) - resting_height
+                    if phase == "Hold":
+                        held_rise = min(held_rise, rise)
+                    step += 1
+                    if step % 3:
+                        continue
+
+                    scene.update(data)
+                    scene.refresh_visualization()
+                    target.position = control.target
+                    status = f"{phase}   /   Trigger {pressure:.0%}"
+                    if phase in ("Lift", "Hold"):
+                        status = f"{phase}   /   Cube +{max(0.0, rise) * 100:.0f} cm"
+                    target.visible = True
+                    main = capture(external)
+                    target.visible = False
+                    inset = capture(mj_camera(data, wrist, fov), INSET_SIZE)
+                    images.append(compose(main, inset, "YAM  /  External view", status, inset_label="Wrist camera"))
+                previous_xyz, previous_trigger = xyz, trigger
+
+        if held_rise < 0.10:
+            raise RuntimeError(f"Cube rose only {held_rise:.3f} m during the hold")
+        print(f"Cube held at least {held_rise * 100:.1f} cm above its resting position.")
+        save_gif(DOCS / "yam-ego.gif", images, round(3_000 * env.step_dt))
+
+
+def render_g1():
+    with closing(g1_env("cpu")) as env, torch.inference_mode():
+        reset(env)
+        model, data = env.sim.mj_model, env.sim.data
+        palm = model.site("robot/right_palm").id
+        start = data.site_xpos[0, palm].clone()
+        control = Clutch(start.tolist())
+        camera = model.camera("robot/ego").id
+        fov = radians(float(model.cam_fovy[camera]))
+        external = look_at((1.72, -0.78, 1.13), (0.10, 0, 0.68), 45)
+        frames = []
+        # Controller displacements, headset frame.
+        poses = (
+            ((0.0, 0.0, 0.0), "Ready", 24),
+            ((0.03, 0.085, -0.13), "Reach", 63),
+            ((-0.12, 0.08, -0.15), "Sweep", 63),
+            ((-0.12, 0.08, -0.15), "Hold", 24),
+            ((0.0, 0.0, 0.0), "Return", 63),
+        )
+        previous = (0.0, 0.0, 0.0)
+
+        with viser_capture(model) as (scene, target, capture):
+            for goal, phase, steps in poses:
+                for index in range(steps):
+                    t = min(1, index / (0.7 * steps))
+                    xyz = tuple(a + (b - a) * t for a, b in zip(previous, goal))
+                    control.update(Frame(xyz, True, 0), 0, data.site_xpos[0, palm].tolist())
+                    env.step(torch.tensor([control.target]))
+                    if index % 3:
+                        continue
+                    scene.update(data)
+                    scene.refresh_visualization()
+                    target.position = control.target
+                    head = capture(mj_camera(data, camera, fov))
+                    frames.append(compose(head, capture(external, INSET_SIZE), "G1  /  Head camera", phase))
+                if phase == "Hold":
+                    error = (data.site_xpos[0, palm] - torch.tensor(control.target)).norm().item()
+                    print(f"G1 palm tracking error at hold: {100 * error:.1f} cm.")
+                    if error >= 0.035 or (data.site_xpos[0, palm] - start).norm().item() < 0.15:
+                        raise RuntimeError("G1 palm failed to reach the demonstration target")
+                previous = goal
+        save_gif(DOCS / "g1-ego.gif", frames, round(3_000 * env.step_dt))
+
+
+if __name__ == "__main__":
+    renders = {"yam": render_yam, "g1": render_g1}
+    for name in sys.argv[1:] or renders:
+        renders[name]()

@@ -67,7 +67,7 @@ flock -u 9
 exec 9>&-
 case "$mode" in
   --install-only) echo 'Environment ready. Connect Quest 2 and run bash setup.sh.'; exit 0 ;;
-  --smoke) exec "$py" teleop.py --smoke ;;
+  --smoke) exec "$py" teleop.py --robot "${ROBOT:-yam}" --smoke ;;
 esac
 echo 'Connect Quest 2 via USB, enable Developer Mode, and approve USB debugging inside the headset.'
 adb start-server
@@ -86,4 +86,4 @@ if ! adb -s "$serial" shell pm path "$pkg" | grep -q '^package:'; then
 fi
 adb -s "$serial" shell am start -W -n "$pkg/$pkg.MainActivity"
 if [[ "$mode" == --reader ]]; then exec "$py" teleop.py --serial "$serial" --reader; fi
-exec "$py" teleop.py --serial "$serial"
+exec "$py" teleop.py --robot "${ROBOT:-yam}" --serial "$serial"

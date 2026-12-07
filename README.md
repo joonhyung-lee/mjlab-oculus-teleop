@@ -1,6 +1,6 @@
 # mjlab Oculus Teleop
 
-Control a simulated YAM arm with a Quest 2 right Touch controller over USB. The PC runs mjlab and serves a Viser browser view.
+Control a simulated YAM arm or Unitree G1 right arm with a Quest 2 right Touch controller over USB. The PC runs mjlab and serves a Viser browser view.
 
 ![YAM picks up a cube with a wrist-camera inset in the upper right](docs/yam-ego.gif)
 
@@ -8,61 +8,112 @@ Control a simulated YAM arm with a Quest 2 right Touch controller over USB. The 
 
 ![Unitree G1 reaches and sweeps its right palm from its head camera](docs/g1-ego.gif)
 
-**Unitree G1 preview.** Head-mounted camera with an external inset. The fixed-base simulation replays a scripted right-arm reach with the stock G1 palm.
+**Unitree G1 preview.** Head-mounted camera with an external inset. Scripted Quest input drives a right-arm reach with the stock G1 palm.
 
-## Run YAM teleoperation
+## Quick start
 
-On Ubuntu x86_64, [enable Quest Developer Mode](https://developers.meta.com/vr/documentation/native/android/mobile-device-setup/), connect a USB data cable, and approve USB debugging in the headset.
+Install once on Ubuntu x86_64:
 
 ```bash
 git clone https://github.com/joonhyung-lee/mjlab-oculus-teleop.git
 cd mjlab-oculus-teleop
-bash setup.sh
+bash setup.sh --install-only
 ```
 
-Open the Viser URL from the terminal. Hold the right side grip to move the arm and squeeze the index trigger to close the gripper. Release the side grip to hold the last target. Press **Ctrl+C** to exit.
+Both robots use the same Quest input. [Enable Quest Developer Mode](https://developers.meta.com/vr/documentation/native/android/mobile-device-setup/), connect a USB data cable, and approve USB debugging in the headset. Hold the right side grip to move the hand; release it to hold the last target. Press **Ctrl+C** to exit.
 
-Run `bash setup.sh --smoke` for a headset-free physics check or `bash setup.sh --reader` to check controller input. Use `ANDROID_SERIAL=<serial> bash setup.sh` to select a headset when multiple devices are connected.
+- **YAM arm.** The right hand moves `grasp_site`, and the index trigger closes the gripper.
 
-## Render the previews
+  ```bash
+  bash setup.sh                    # live teleop; open the Viser URL it prints
+  ROBOT=yam bash setup.sh --smoke  # headset-free physics check
+  ```
 
-Both scripts capture mjlab Viser in headless Chromium and write 960 × 540 GIFs to `docs/`.
+- **Unitree G1 right arm.** The right hand moves `right_palm` on the fixed-base G1 through the shoulder, elbow, and wrist joints. The stock hand has no gripper action.
+
+  ```bash
+  ROBOT=g1 bash setup.sh           # live teleop
+  ROBOT=g1 bash setup.sh --smoke   # headset-free physics check
+  ```
+
+Run `bash setup.sh --reader` to print controller input only. With several USB devices, select one with `ANDROID_SERIAL=<serial>`.
+
+### Run `teleop.py` directly
+
+`setup.sh` connects the headset, installs and starts the Quest app, then calls `teleop.py`. After one `bash setup.sh` run, call `teleop.py` directly with the serial from `adb devices`:
+
+```bash
+.venv/bin/python teleop.py --robot yam --serial <serial>   # live YAM
+.venv/bin/python teleop.py --robot g1  --serial <serial>   # live G1
+.venv/bin/python teleop.py --robot g1  --smoke             # no headset
+.venv/bin/python teleop.py --serial <serial> --reader      # controller input only
+```
+
+### Render the previews
+
+`render.py` replays scripted controller input, captures mjlab Viser in headless Chromium, and writes 960 × 540 GIFs to `docs/`.
 
 ```bash
 uv pip install --python .venv/bin/python playwright
 .venv/bin/python -m playwright install chromium
-.venv/bin/python render_teaser.py
-.venv/bin/python render_g1.py
+.venv/bin/python render.py        # or: render.py yam / render.py g1
 ```
 
 ## Control
 
-Both demos use **position-only differential IK**. The side grip anchors the measured end-effector position. While held, right Touch displacement sets a relative XYZ target.
+Both demos track a 3D position target with one damped least-squares IK step per control step. Orientation is not tracked.
+
+| Symbol | Meaning |
+|---|---|
+| $q \in \mathbb{R}^n$ | arm joint positions |
+| $p(q) \in \mathbb{R}^3$ | tracked frame position (`grasp_site` or `right_palm`) |
+| $J(q) = \partial p / \partial q \in \mathbb{R}^{3 \times n}$ | translational Jacobian |
+| $h \in \mathbb{R}^3$ | right Touch position, headset frame |
+| $\underline q, \bar q$ | joint limits |
+
+### Target
+
+Holding the side grip engages a clutch. At engagement time $t_0$, the clutch latches $p(q_{t_0})$ and $h_{t_0}$. While engaged, the target follows the controller displacement:
 
 ```math
-p_{target} = p_0 + (-\Delta z_h, -\Delta x_h, \Delta y_h)
+p^\star = p(q_{t_0}) + R\,(h - h_{t_0}),
+\qquad
+R = \begin{bmatrix} 0 & 0 & -1 \\ -1 & 0 & 0 \\ 0 & 1 & 0 \end{bmatrix}.
 ```
 
-mjlab solves a damped least-squares step using the translational Jacobian, adds soft joint-limit regularization, and caps the joint step. Position actuators follow the resulting joint targets and MuJoCo advances the forward dynamics.
+$R$ maps headset axes to world axes. Releasing the grip freezes $p^\star$.
+
+### IK step
+
+The task error is $e = p^\star - p(q)$. Removing it in one step requires $J\Delta q = e$. Two terms regularize this least-squares problem: damping and soft joint limits.
 
 ```math
-(J^T J + \lambda^2 I) \Delta q = J^T (p_{target} - p(q))
+\min_{\Delta q}\; \lVert J\Delta q - e \rVert^2 + w_\ell^2 \lVert S(\Delta q - r) \rVert^2 + \lambda^2 \lVert \Delta q \rVert^2 .
 ```
 
-### YAM gripper
-
-Live Quest input and the scripted cube lift target the gripper's `grasp_site`. The index trigger `u` ranges from 0 to 1 and scales the open slide position `s_open` to set the left finger target. A mechanical coupling drives the other finger.
+Here $r_i = \min(0, \bar q_i - q_i) + \max(0, \underline q_i - q_i)$ is the limit violation, and $S = \operatorname{diag}(\mathbf{1}[r_i \neq 0])$ keeps only violated joints. Setting the gradient to zero gives
 
 ```math
-q_{finger} = s_{open}(1-u)
+\boxed{\big(J^\top J + w_\ell^2 S + \lambda^2 I\big)\,\Delta q = J^\top e + w_\ell^2 S\, r.}
 ```
 
-<!-- YAM tuning: s_open = 0.037 m (quest.py). IK damping = 0.05, max joint step = 0.12 rad, joint-limit weight = 0.1 (teleop.py). -->
+The step is clipped and sent to the position actuators as $q^{\mathrm{des}} = q + \operatorname{clip}(\Delta q, \pm\Delta q_{\max})$. MuJoCo then integrates the forward dynamics.
 
-### G1 right hand
+### Gripper (YAM)
 
-The fixed-base preview replays scripted controller motion to move `right_palm` through the right shoulder, elbow, and wrist joints. The stock palm and fingers move rigidly with the wrist.
+The index trigger $u \in [0, 1]$ sets the left finger target. A coupling drives the right finger.
 
-<!-- G1 tuning: IK damping = 0.035, max joint step = 0.12 rad, joint-limit weight = 0.1 (render_g1.py). -->
+```math
+q^{\mathrm{des}}_{\mathrm{finger}} = s_{\mathrm{open}}(1 - u).
+```
+
+### Parameters
+
+| | frame | $\lambda$ | $w_\ell$ | $\Delta q_{\max}$ | $s_{\mathrm{open}}$ |
+|---|---|---|---|---|---|
+| YAM | `grasp_site` | 0.05 | 0.1 | 0.12 rad | 0.037 m |
+| G1 right arm | `right_palm` | 0.035 | 0.1 | 0.12 rad | – |
+
+The stock G1 hand moves rigidly with the wrist. Both robots are gravity-compensated so the position servo has no static tracking error.
 
 [mjlab](https://github.com/mujocolab/mjlab) · [RAIL Oculus Reader](https://github.com/rail-berkeley/oculus_reader)
