@@ -69,6 +69,29 @@ def gripper_spec():
     return spec, masks
 
 
+def add_desk(body):
+    """specialist_sim's desk: a 0.6 x 1.2 m top at TOP on four legs that do not collide."""
+    import mujoco
+
+    body.add_geom(
+        name="desk",
+        type=mujoco.mjtGeom.mjGEOM_BOX,
+        size=(DESK[0] / 2, DESK[1] / 2, THICKNESS / 2),
+        pos=(0, 0, TOP - THICKNESS / 2),
+        rgba=(0.84, 0.76, 0.64, 1),
+    )
+    for x in (-1, 1):
+        for y in (-1, 1):
+            body.add_geom(
+                type=mujoco.mjtGeom.mjGEOM_BOX,
+                size=(0.02, 0.02, (TOP - THICKNESS) / 2),
+                pos=(x * (DESK[0] / 2 - 0.05), y * (DESK[1] / 2 - 0.05), (TOP - THICKNESS) / 2),
+                rgba=(0.3, 0.3, 0.32, 1),
+                contype=0,
+                conaffinity=0,
+            )
+
+
 def build():
     """Desk, objects and both hands. Returns (spec, tactile masks by finger). A hand is welded to its mocap setpoint, not
     its child: a mocap child has no velocity, and friction acts on velocity, so a squeezed object would stay behind."""
@@ -109,23 +132,7 @@ def build():
         castshadow=True,
     )
     world.add_geom(type=mujoco.mjtGeom.mjGEOM_PLANE, size=(0, 0, 0.05), material="floor")
-    world.add_geom(
-        name="desk",
-        type=mujoco.mjtGeom.mjGEOM_BOX,
-        size=(DESK[0] / 2, DESK[1] / 2, THICKNESS / 2),
-        pos=(0, 0, TOP - THICKNESS / 2),
-        rgba=(0.84, 0.76, 0.64, 1),
-    )
-    for x in (-1, 1):
-        for y in (-1, 1):
-            world.add_geom(
-                type=mujoco.mjtGeom.mjGEOM_BOX,
-                size=(0.02, 0.02, (TOP - THICKNESS) / 2),
-                pos=(x * (DESK[0] / 2 - 0.05), y * (DESK[1] / 2 - 0.05), (TOP - THICKNESS) / 2),
-                rgba=(0.3, 0.3, 0.32, 1),
-                contype=0,
-                conaffinity=0,
-            )
+    add_desk(world)
     world.add_geom(
         name="tape",
         type=mujoco.mjtGeom.mjGEOM_BOX,

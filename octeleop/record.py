@@ -113,7 +113,7 @@ def replay_info(teleop, robot_type):
 
 ACTION = {
     "x, y, z": "commanded grasp-site position in the world frame, meters; tracked by damped least-squares IK",
-    "gripper": "commanded left-finger slide position, meters (0 closed, 0.037 open); YAM only",
+    "gripper": "commanded left-finger slide position, meters (0 closed; YAM 0.037, PolyUMI 0.0274 open)",
     "timing": "frame t pairs observation.* sampled before step t with the action held for all of step t "
     "(decimation physics substeps, step_dt seconds); its effect first shows in frame t+1",
     "achieved": "observation.ee_pos and observation.state are achieved states; action is a command, never a reading",

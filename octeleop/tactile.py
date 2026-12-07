@@ -103,7 +103,8 @@ class Skin:
         rot = np.zeros(9)
         mujoco.mju_quat2Mat(rot, m.geom_quat[geom])
         body = (local @ rot.reshape(3, 3).T + m.geom_pos[geom]).round(6)
-        return np.lexsort((body[:, 0], body[:, 2]))  # rows by z, then columns by x
+        across = body[:, np.argmax(np.ptp(body[:, :2], axis=0))]
+        return np.lexsort((across, body[:, 2]))  # rows by z, then columns along the patch's longer of x and y
 
     def maps(self):
         """{side: (rows, cols) float32 gel compression in mm}."""

@@ -34,12 +34,14 @@ def yam_cfg():
     from mjlab.envs.mdp.actions import JointPositionActionCfg
     from mjlab.tasks.manipulation.config.yam.env_cfgs import yam_lift_cube_env_cfg
 
+    from octeleop.tactile import add_skin
+
     cfg = yam_lift_cube_env_cfg(play=True)
     # The lift command also respawns the cube. Keep it in place until reset.
     cfg.commands["lift_height"].resampling_time_range = (cfg.episode_length_s,) * 2
     robot = cfg.scene.entities["robot"]
     make_robot = robot.spec_fn
-    robot.spec_fn = lambda: gravity_compensate(make_robot())
+    robot.spec_fn = lambda: add_skin(gravity_compensate(make_robot()), ROBOTS["yam"].pads.values())
     cfg.actions = {
         "hand": ik_action("grasp_site", "joint.*", damping=0.05),
         "gripper": JointPositionActionCfg(
@@ -78,6 +80,76 @@ def g1_cfg():
     return cfg
 
 
+def polyumi_cfg():
+    """PolyUMI handheld gripper over specialist_sim's desk on an x/y/z slide mount, no arm. Actions: grasp_site xyz,
+    left finger travel. Run `python -m octeleop.polyumi GLB` once first."""
+    import mujoco
+    from mjlab.actuator import BuiltinPositionActuatorCfg
+    from mjlab.entity import EntityArticulationInfoCfg, EntityCfg
+    from mjlab.envs import ManagerBasedRlEnvCfg
+    from mjlab.envs.mdp.actions import JointPositionActionCfg
+    from mjlab.scene import SceneCfg
+    from mjlab.tasks.manipulation.config.yam.env_cfgs import get_cube_spec
+    from mjlab.terrains import TerrainEntityCfg
+
+    from octeleop import polyumi
+    from octeleop.tabletop import TOP, add_desk
+
+    def robot_spec():
+        spec = mujoco.MjSpec()
+        mount = spec.worldbody.add_body(name="mount", explicitinertial=True, mass=0.01, inertia=(1e-5,) * 3)
+        for axis, name in zip(((1, 0, 0), (0, 1, 0), (0, 0, 1)), "xyz"):
+            mount.add_joint(name=f"mount_{name}", type=mujoco.mjtJoint.mjJNT_SLIDE, axis=axis, range=(-0.4, 0.4))
+        mount.add_frame(quat=polyumi.DOWN).attach_body(polyumi.gripper_spec().body("base"), "", "")
+        return gravity_compensate(spec)
+
+    def desk_spec():
+        spec = mujoco.MjSpec()
+        add_desk(spec.worldbody)
+        return spec
+
+    robot = EntityCfg(
+        spec_fn=robot_spec,
+        init_state=EntityCfg.InitialStateCfg(
+            pos=(-0.073, -0.021, TOP + 0.35),
+            joint_pos={
+                "(left|right)_finger": polyumi.OPEN,
+                "mount_.*": 0.0,
+                "gear_.*": 0.0,
+                "trigger": 0.0,
+                "linkage_.*": 0.0,
+            },
+        ),
+        articulation=EntityArticulationInfoCfg(
+            actuators=(
+                BuiltinPositionActuatorCfg(
+                    target_names_expr=("mount_.*",), stiffness=3000, damping=150, effort_limit=200
+                ),
+                BuiltinPositionActuatorCfg(
+                    target_names_expr=("left_finger",), stiffness=400, damping=20, effort_limit=20
+                ),
+            )
+        ),
+    )
+    cube = EntityCfg(spec_fn=get_cube_spec, init_state=EntityCfg.InitialStateCfg(pos=(0.05, 0.0, TOP + 0.021)))
+    cfg = ManagerBasedRlEnvCfg(
+        decimation=4,
+        scene=SceneCfg(
+            terrain=TerrainEntityCfg(terrain_type="plane"),
+            entities={"robot": robot, "desk": EntityCfg(spec_fn=desk_spec), "cube": cube},
+        ),
+        actions={
+            "hand": ik_action("grasp_site", "mount_.*", damping=0.05),
+            "gripper": JointPositionActionCfg(
+                entity_name="robot", actuator_names=("left_finger",), use_default_offset=False, scale=1.0
+            ),
+        },
+    )
+    cfg.sim.mujoco.timestep, cfg.sim.mujoco.impratio, cfg.sim.mujoco.cone = 0.005, 10, "elliptic"
+    cfg.sim.nconmax, cfg.sim.njmax = 200, 1000
+    return cfg
+
+
 def look_at_quat(eye, target):
     """MuJoCo camera quaternion (wxyz) at eye looking at target; cameras look along -z with +y up."""
     import mujoco
@@ -93,7 +165,7 @@ def look_at_quat(eye, target):
 
 @dataclass(frozen=True)
 class Robot:
-    """A Quest-teleoperable robot: env config, IK site, gripper flag, and recorded cameras."""
+    """A Quest-teleoperable robot: env config, IK site, gripper flag and its open target, and recorded cameras."""
 
     cfg: Callable
     site: str
@@ -103,6 +175,7 @@ class Robot:
     external_view: tuple  # (eye, target) of a fixed world camera
     pads: dict = field(default_factory=dict)  # {side: body} that get a tactile skin
     fingers: dict = field(default_factory=dict)  # {side: finger link} whose contact with the cube is sensed
+    opening: float = 0.037
 
 
 ROBOTS = {
@@ -124,6 +197,17 @@ ROBOTS = {
         wrist_camera="robot/ego",
         external_view=((1.72, -0.78, 1.13), (0.10, 0.0, 0.68)),
     ),
+    "polyumi": Robot(
+        cfg=polyumi_cfg,
+        site="grasp_site",
+        gripper=True,
+        task="Pick up the cube.",
+        wrist_camera="robot/gopro",
+        external_view=((0.80, -0.62, 1.22), (0.03, 0.0, 0.84)),
+        pads={"left": "left_pad"},
+        fingers={"left": "left_finger", "right": "right_finger"},
+        opening=0.02737,
+    ),
 }
 IMAGE_SIZE = (240, 320)  # (height, width) of recorded camera frames
 
@@ -133,14 +217,8 @@ def make_env(robot, device, cameras=False):
     from mjlab.envs import ManagerBasedRlEnv
     from mjlab.sensor import CameraSensorCfg, ContactMatch, ContactSensorCfg
 
-    from octeleop.tactile import add_skin
-
     cfg = robot.cfg()
     cfg.scene.num_envs = 1
-    if robot.pads:
-        entity = cfg.scene.entities["robot"]
-        make_spec = entity.spec_fn
-        entity.spec_fn = lambda: add_skin(make_spec(), robot.pads.values())
     cfg.scene.sensors = (cfg.scene.sensors or ()) + tuple(
         ContactSensorCfg(
             name=f"{side}_contact",

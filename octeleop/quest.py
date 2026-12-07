@@ -111,11 +111,11 @@ class QuestStream:
 class Clutch:
     """Latch tip and controller on grip press; while held, target = anchor + R (h - h0)."""
 
-    def __init__(self, initial):
+    def __init__(self, initial, full=GRIPPER_OPENING):
         self.target = tuple(initial)
         self.origin = None
         self.generation = None
-        self.opening = GRIPPER_OPENING
+        self.full = self.opening = full
 
     def update(self, frame, generation, tip):
         if frame is None or not frame.grip:
@@ -128,4 +128,4 @@ class Clutch:
         dx, dy, dz = (p - q for p, q in zip(frame.xyz, self.origin))
         x, y, z = self.anchor
         self.target = (x - dz, y - dx, z + dy)
-        self.opening = GRIPPER_OPENING * (1.0 - frame.trigger)
+        self.opening = self.full * (1.0 - frame.trigger)

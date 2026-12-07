@@ -132,7 +132,7 @@ class Policy:
 def run(teleop, stream, policy=None, recorder=None, on_step=None, steps=None, realtime=True):
     """Control loop. Grip held = human drives through the clutch; otherwise the policy acts (HG-DAgger)
     or the last target holds. Quest A saves the episode, B discards it; both reset the env."""
-    control = Clutch(teleop.tip())
+    control = Clutch(teleop.tip(), teleop.robot.opening)
     human_before = pressed = False
     if policy:
         policy.reset()
@@ -160,7 +160,7 @@ def run(teleop, stream, policy=None, recorder=None, on_step=None, steps=None, re
             if recorder:
                 recorder.save() if save else recorder.discard("env reset" if ended else "B pressed")
             teleop.reset()
-            control = Clutch(teleop.tip())
+            control = Clutch(teleop.tip(), teleop.robot.opening)
             if policy:
                 policy.reset()
         if on_step:

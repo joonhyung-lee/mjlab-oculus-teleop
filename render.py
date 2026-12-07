@@ -1,4 +1,4 @@
-"""Render the README previews from scripted right Touch input: python render.py [yam] [g1]."""
+"""Render the README previews from scripted right Touch input: python render.py [yam] [g1] [polyumi]."""
 
 import sys
 from contextlib import closing
@@ -14,29 +14,35 @@ from octeleop.quest import Clutch, Frame
 DOCS = Path(__file__).resolve().parent / "docs"
 
 
-def render_yam():
+def render_grasp(name, grasp_dz):
+    """Approach, grasp grasp_dz above the cube's middle, lift, hold; writes docs/{name}-ego.gif."""
+    robot = ROBOTS[name]
     torch.manual_seed(7)
-    with closing(make_env(ROBOTS["yam"], "cpu")) as env, torch.inference_mode():
+    with closing(make_env(robot, "cpu")) as env, torch.inference_mode():
         reset(env, seed=7)
         model, data = env.sim.mj_model, env.sim.data
         site = model.site("robot/grasp_site").id
         cube = model.body("cube/cube").id
-        cube_x, cube_y, _ = data.xpos[0, cube].tolist()
-        resting_height = model.geom_size[model.geom("cube/cube_geom").id, 2]
         start = data.site_xpos[0, site].tolist()
-        control = Clutch(start)
-        wrist = model.camera("robot/camera_d405").id
-        fov = 2 * atan(model.cam_sensorsize[wrist, 1] / (2 * model.cam_intrinsic[wrist, 1]))
-        external = look_at((0.73, -0.50, 0.49), (0.15, 0.03, 0.20), 40)
+        control = Clutch(start, robot.opening)
+        for _ in range(25):
+            env.step(torch.tensor([[*start, control.opening]]))
+        cube_x, cube_y, resting_height = data.xpos[0, cube].tolist()
+        wrist = model.camera(robot.wrist_camera).id
+        if model.cam_sensorsize[wrist, 1] > 0:
+            fov = 2 * atan(model.cam_sensorsize[wrist, 1] / (2 * model.cam_intrinsic[wrist, 1]))
+        else:
+            fov = radians(float(model.cam_fovy[wrist]))
+        external = look_at(*robot.external_view, 40)
 
         # World-space waypoints for the grasp site, with time to settle at each one.
         poses = (
             (start, 0.0, 0.30, "Ready"),
-            ((cube_x, cube_y, 0.135), 0.0, 1.30, "Approach"),
-            ((cube_x, cube_y, 0.045), 0.0, 1.10, "Descend"),
-            ((cube_x, cube_y, 0.045), 1.0, 0.85, "Grasp"),
-            ((cube_x, cube_y, 0.185), 1.0, 1.45, "Lift"),
-            ((cube_x, cube_y, 0.185), 1.0, 0.60, "Hold"),
+            ((cube_x, cube_y, resting_height + 0.115), 0.0, 1.30, "Approach"),
+            ((cube_x, cube_y, resting_height + grasp_dz), 0.0, 1.10, "Descend"),
+            ((cube_x, cube_y, resting_height + grasp_dz), 1.0, 0.85, "Grasp"),
+            ((cube_x, cube_y, resting_height + 0.165), 1.0, 1.45, "Lift"),
+            ((cube_x, cube_y, resting_height + 0.165), 1.0, 0.60, "Hold"),
         )
         images = []
         previous_xyz, previous_trigger = (0.0, 0.0, 0.0), 0.0
@@ -73,13 +79,15 @@ def render_yam():
                     main = capture(external)
                     target.visible = False
                     inset = capture(mj_camera(data, wrist, fov), INSET_SIZE)
-                    images.append(compose(main, inset, "YAM  /  External view", status, inset_label="Wrist camera"))
+                    images.append(
+                        compose(main, inset, f"{name.upper()}  /  External view", status, inset_label="Wrist camera")
+                    )
                 previous_xyz, previous_trigger = xyz, trigger
 
         if held_rise < 0.10:
             raise RuntimeError(f"Cube rose only {held_rise:.3f} m during the hold")
         print(f"Cube held at least {held_rise * 100:.1f} cm above its resting position.")
-        save_gif(DOCS / "yam-ego.gif", images, round(3_000 * env.step_dt))
+        save_gif(DOCS / f"{name}-ego.gif", images, round(3_000 * env.step_dt))
 
 
 def render_g1():
@@ -127,6 +135,10 @@ def render_g1():
 
 
 if __name__ == "__main__":
-    renders = {"yam": render_yam, "g1": render_g1}
+    renders = {
+        "yam": lambda: render_grasp("yam", 0.025),
+        "g1": render_g1,
+        "polyumi": lambda: render_grasp("polyumi", 0.0),
+    }
     for name in sys.argv[1:] or renders:
         renders[name]()

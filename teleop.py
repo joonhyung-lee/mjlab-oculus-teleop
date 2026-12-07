@@ -110,7 +110,7 @@ def read(serial):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--robot", choices=("yam", "g1"), default="yam")
+    parser.add_argument("--robot", choices=("yam", "g1", "polyumi"), default="yam")
     parser.add_argument("--serial")
     parser.add_argument("--record", type=Path, help="new LeRobotDataset directory")
     parser.add_argument("--policy", help="LeRobot pretrained_model directory; the grip hands control to you")
