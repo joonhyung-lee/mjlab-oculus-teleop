@@ -91,13 +91,13 @@ The task error is $e = p^\star - p(q)$. Removing it in one step requires $J\Delt
 \min_{\Delta q}\; \lVert J\Delta q - e \rVert^2 + w_\ell^2 \lVert S(\Delta q - r) \rVert^2 + \lambda^2 \lVert \Delta q \rVert^2 .
 ```
 
-Here $r_i = \min(0, \bar q_i - q_i) + \max(0, \underline q_i - q_i)$ is the limit violation, and $S = \operatorname{diag}(\mathbf{1}[r_i \neq 0])$ keeps only violated joints. Setting the gradient to zero gives
+Here $`r_i = \min(0, \bar q_i - q_i) + \max(0, \underline q_i - q_i)`$ is the limit violation, and $`S = \mathrm{diag}(\mathbf{1}[r_i \neq 0])`$ keeps only violated joints. Setting the gradient to zero gives
 
 ```math
 \boxed{\big(J^\top J + w_\ell^2 S + \lambda^2 I\big)\,\Delta q = J^\top e + w_\ell^2 S\, r.}
 ```
 
-The step is clipped and sent to the position actuators as $q^{\mathrm{des}} = q + \operatorname{clip}(\Delta q, \pm\Delta q_{\max})$. MuJoCo then integrates the forward dynamics.
+The step is clipped and sent to the position actuators as $`q^{\mathrm{des}} = q + \mathrm{clip}(\Delta q, \pm\Delta q_{\max})`$. MuJoCo then integrates the forward dynamics.
 
 ### Gripper (YAM)
 
