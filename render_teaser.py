@@ -1,8 +1,10 @@
 """Render the README teaser using scripted right Touch controller frames."""
 
 from contextlib import closing
+from math import atan
 from pathlib import Path
 
+import numpy as np
 import torch
 
 from capture_viser import INSET_SIZE, compose, look_at, save_gif, viser_capture
@@ -25,7 +27,11 @@ def render():
         resting_height = model.geom_size[cube_geom, 2]
         start = data.site_xpos[0, site].tolist()
         control = Clutch(start)
-        ego = look_at((0.67, -0.28, 0.63), (0.28, 0.015, 0.13), 47)
+        wrist = model.camera("robot/camera_d405").id
+        fov = 2 * atan(
+            model.cam_sensorsize[wrist, 1] / (2 * model.cam_intrinsic[wrist, 1])
+        )
+        camera_axes = np.diag((1, -1, -1))
         external = look_at((0.73, -0.50, 0.49), (0.15, 0.03, 0.20), 40)
 
         # World-space waypoints for the grasp site, with time to settle at each one.
@@ -76,13 +82,20 @@ def render():
                     status = f"{phase}   /   Trigger {pressure:.0%}"
                     if phase in ("Lift", "Hold"):
                         status = f"{phase}   /   Cube +{max(0.0, rise) * 100:.0f} cm"
+                    target.visible = True
+                    main = capture(external)
+                    target.visible = False
+                    eye = data.cam_xpos[0, wrist].numpy()
+                    rotation = (
+                        data.cam_xmat[0, wrist].numpy().reshape(3, 3) @ camera_axes
+                    )
                     images.append(
                         compose(
-                            capture(external),
-                            capture(ego, INSET_SIZE),
+                            main,
+                            capture((eye, rotation, fov), INSET_SIZE),
                             "YAM  /  External view",
                             status,
-                            inset_label="Operator POV",
+                            inset_label="Wrist camera",
                         )
                     )
                 previous_xyz, previous_trigger = xyz, trigger

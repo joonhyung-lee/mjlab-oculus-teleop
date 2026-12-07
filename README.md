@@ -2,9 +2,9 @@
 
 Control a simulated YAM arm with a Quest 2 right Touch controller over USB. The PC runs mjlab and serves a Viser browser view.
 
-![YAM picks up a cube with the operator view inset in the upper right](docs/yam-ego.gif)
+![YAM picks up a cube with a wrist-camera inset in the upper right](docs/yam-ego.gif)
 
-**YAM cube lift.** External view with the operator POV in the upper right. Scripted Quest input lifts the cube about 13 cm.
+**YAM cube lift.** External view with the simulated D405 wrist camera in the upper right. Scripted Quest input lifts the cube about 13 cm.
 
 ![Unitree G1 reaches and sweeps its right palm from its head camera](docs/g1-ego.gif)
 
