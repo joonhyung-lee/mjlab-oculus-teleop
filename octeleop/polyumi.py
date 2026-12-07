@@ -6,7 +6,8 @@ pin on each gear connects through a link to the T-shaped trigger, so pulling the
 symmetrically along x. MJCF keeps that: left_finger is the one free joint, and the right finger, the gears, the trigger
 and the links follow it through joint equalities. left_finger is the left finger's travel from closed (0) to the
 assembly's open pose (OPEN), as YAM's left_finger is. DOWN (wxyz) points the fingers at world -z with the GoPro
-facing +x, for a top-down grasp.
+facing +x, for a top-down grasp. MIDLINE is the measured x midway between the two contact faces, where the fingers
+meet; the thick PolyTouch finger puts it 8.8 mm right of the gears' midpoint.
 """
 
 import json
@@ -23,7 +24,7 @@ GEAR = {"left": (-0.06265, 0.00703), "right": (0.02135, 0.00703)}
 PIN = {"left": (-0.04165, 0.02904), "right": (0.00035, 0.02904)}
 CRANK, LINK = PIN["left"][0] - GEAR["left"][0], PIN["left"][1] - GEAR["left"][1]
 PITCH = 0.0257
-MIDLINE, TIP_Y, TOP_Z = -0.02065, 0.211, 0.08975
+MIDLINE, TIP_Y, TOP_Z = -0.0118, 0.211, 0.08975
 DOWN = (0.5, -0.5, 0.5, -0.5)
 LENS = (-0.021, 0.001, 0.1602)
 WINDOW_Y, WINDOW_Z = (0.106, 0.209), (0.0612, 0.0850)

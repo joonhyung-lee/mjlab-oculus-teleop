@@ -59,6 +59,19 @@ class MechanismTests(unittest.TestCase):
             end = d.xpos[link] + d.xmat[link].reshape(3, 3) @ (0, -polyumi.LINK, 0)
             self.assertLess(np.linalg.norm(pin - end), 2e-4, side)
 
+    def test_grasp_site_is_midway_between_the_faces(self):
+        import mujoco
+
+        from octeleop.tactile import SKIN, cast
+
+        m = polyumi.gripper_spec().compile()
+        d = mujoco.MjData(m)
+        mujoco.mj_forward(m, d)
+        starts = np.array([(polyumi.GRASP[0], y, polyumi.GRASP[2]) for y in np.linspace(*polyumi.WINDOW_Y, 8)])
+        left = cast(m, d, m.geom("left_finger_collision").id, starts, np.array([-1.0, 0, 0]))[0][:, 0] - SKIN
+        right = cast(m, d, m.geom("right_finger_collision").id, starts, np.array([1.0, 0, 0]))[0][:, 0] + SKIN
+        self.assertLess(abs(np.mean((left + right) / 2) - polyumi.GRASP[0]), 5e-4)
+
 
 @unittest.skipUnless(
     (polyumi.CACHE / "polyumi.xml").exists() and importlib.util.find_spec("mjlab"), "needs the model and mjlab"
