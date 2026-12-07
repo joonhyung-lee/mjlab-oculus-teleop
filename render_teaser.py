@@ -78,10 +78,11 @@ def render():
                         status = f"{phase}   /   Cube +{max(0.0, rise) * 100:.0f} cm"
                     images.append(
                         compose(
-                            capture(ego),
-                            capture(external, INSET_SIZE),
-                            "YAM  /  Operator view",
+                            capture(external),
+                            capture(ego, INSET_SIZE),
+                            "YAM  /  External view",
                             status,
+                            inset_label="Operator POV",
                         )
                     )
                 previous_xyz, previous_trigger = xyz, trigger

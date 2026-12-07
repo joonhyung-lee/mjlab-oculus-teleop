@@ -2,9 +2,9 @@
 
 Control a simulated YAM arm with a Quest 2 right Touch controller over USB. The PC runs mjlab and serves a Viser browser view.
 
-![YAM picks up a cube from the operator's viewpoint](docs/yam-ego.gif)
+![YAM picks up a cube with the operator view inset in the upper right](docs/yam-ego.gif)
 
-**YAM cube lift.** Operator-eye view with an external inset. Scripted Quest input lifts the cube about 13 cm.
+**YAM cube lift.** External view with the operator POV in the upper right. Scripted Quest input lifts the cube about 13 cm.
 
 ![Unitree G1 reaches and sweeps its right palm from its head camera](docs/g1-ego.gif)
 
@@ -34,5 +34,23 @@ uv pip install --python .venv/bin/python playwright
 .venv/bin/python render_teaser.py
 .venv/bin/python render_g1.py
 ```
+
+## YAM control
+
+While the side grip is held, the robot's grasp-site target is the position at grip press, $p_0$, plus the mapped controller displacement. The index trigger $u$ commands the finger joint.
+
+$$
+p^* = p_0 + (-\Delta z_h,\,-\Delta x_h,\,\Delta y_h), \qquad
+q^*_{\mathrm{finger}} = 0.037(1-u)\,\mathrm{m}, \quad u \in [0,1].
+$$
+
+mjlab uses position-only **differential IK**. With grasp-site position $p(q)$ and Jacobian $J_p$, the core damped least-squares update is
+
+$$
+(J_p^{\mathsf T}J_p + \lambda^2 I)\,\Delta q = J_p^{\mathsf T}(p^*-p(q)),
+\qquad q_{\mathrm{cmd}} = q + \operatorname{clip}(\Delta q,-0.12,0.12).
+$$
+
+The solver uses $\lambda=0.05$ and adds a soft joint-limit penalty. Joint-position actuators follow $q_{\mathrm{cmd}}$, and MuJoCo advances the forward dynamics with arm gravity compensation. Inverse dynamics would solve for joint torques.
 
 [mjlab](https://github.com/mujocolab/mjlab) · [RAIL Oculus Reader](https://github.com/rail-berkeley/oculus_reader)

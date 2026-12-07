@@ -75,13 +75,19 @@ def look_at(eye, target, fov):
     return eye, np.column_stack((right, down, forward)), radians(fov)
 
 
-def compose(image, inset, label, status):
+def compose(image, inset, label, status, *, inset_label=None):
     image.paste(inset, (WIDTH - inset.width - 20, 20))
     draw = ImageDraw.Draw(image, "RGBA")
     draw.rectangle(
         (WIDTH - inset.width - 21, 19, WIDTH - 20, 20 + inset.height),
         outline=(70, 85, 94, 80),
     )
+    if inset_label:
+        x = WIDTH - inset.width - 10
+        draw.rounded_rectangle(
+            (x, 30, x + 102, 54), radius=5, fill=(255, 255, 255, 215)
+        )
+        draw.text((x + 8, 42), inset_label, fill="#192b35", anchor="lm")
     draw.rounded_rectangle(
         (20, 480, 940, 520),
         radius=10,
