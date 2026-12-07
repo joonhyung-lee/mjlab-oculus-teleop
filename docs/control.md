@@ -1,30 +1,35 @@
 # Control and tactile
 
-Both demos track a 3D position target with one damped least-squares IK step per control step. Orientation is not tracked.
+Every robot tracks a 6-DoF pose target, position and orientation, with one damped least-squares IK step per control step. Datasets store the orientation in the continuous 6D representation of [Zhou et al. (2019)](https://arxiv.org/abs/1812.07035).
 
 | Symbol | Meaning |
 |---|---|
 | $q \in \mathbb{R}^n$ | arm joint positions |
 | $p(q) \in \mathbb{R}^3$ | tracked frame position (`grasp_site` or `right_palm`) |
-| $J(q) = \partial p / \partial q \in \mathbb{R}^{3 \times n}$ | translational Jacobian |
-| $h \in \mathbb{R}^3$ | right Touch position, headset frame |
+| $C(q) \in SO(3)$ | tracked frame orientation |
+| $J_p, J_r \in \mathbb{R}^{3 \times n}$ | translational and rotational Jacobians |
+| $h \in \mathbb{R}^3$, $H \in SO(3)$ | right Touch position and orientation, headset frame |
 | $\underline q, \bar q$ | joint limits |
 
 ### Target
 
-Holding the side grip engages a clutch. At engagement time $t_0$, the clutch latches $p(q_{t_0})$ and $h_{t_0}$. While engaged, the target follows the controller displacement:
+Holding the side grip engages a clutch. At engagement time $t_0$, the clutch latches $p(q_{t_0})$, $C(q_{t_0})$, $h_{t_0}$ and $H_{t_0}$. While engaged, the target follows the controller displacement and turn:
 
 ```math
 p^\star = p(q_{t_0}) + R\,(h - h_{t_0}),
 \qquad
+C^\star = R\,H H_{t_0}^\top R^\top\, C(q_{t_0}),
+\qquad
 R = \begin{bmatrix} 0 & 0 & -1 \\ -1 & 0 & 0 \\ 0 & 1 & 0 \end{bmatrix}.
 ```
 
-$R$ maps headset axes to world axes. Releasing the grip freezes $p^\star$.
+$R$ maps headset axes to world axes. The controller turn $H H_{t_0}^\top$ is applied in the world frame, so turning the controller about headset up turns the hand about world up. Releasing the grip freezes $p^\star$ and $C^\star$. Scripted input without an orientation keeps $C^\star$.
+
+The dataset stores $C^\star$ as its first two columns, $[c_1; c_2] \in \mathbb{R}^6$. Decoding is Gram–Schmidt: $x = c_1/\lVert c_1\rVert$, $y \propto c_2 - (x^\top c_2)\,x$, $z = x \times y$. Any 6 numbers decode to a rotation, which is why policies regress this instead of a quaternion.
 
 ### IK step
 
-The task error is $e = p^\star - p(q)$. Removing it in one step requires $J\Delta q = e$. Two terms regularize this least-squares problem: damping and soft joint limits.
+The task errors are $e_p = p^\star - p(q)$ and the axis-angle vector $e_r = \log(C^\star C(q)^\top)^\vee$. Stacking them with an orientation weight $w_o$ gives $J = [J_p; w_o J_r]$ and $e = [e_p; w_o e_r]$. Removing $e$ in one step requires $J\Delta q = e$. Two terms regularize this least-squares problem: damping and soft joint limits.
 
 ```math
 \min_{\Delta q}\; \lVert J\Delta q - e \rVert^2 + w_\ell^2 \lVert S(\Delta q - r) \rVert^2 + \lambda^2 \lVert \Delta q \rVert^2 .
@@ -48,10 +53,11 @@ q^{\mathrm{des}}_{\mathrm{finger}} = s_{\mathrm{open}}(1 - u).
 
 ### Parameters
 
-| | frame | $\lambda$ | $w_\ell$ | $\Delta q_{\max}$ | $s_{\mathrm{open}}$ |
-|---|---|---|---|---|---|
-| YAM | `grasp_site` | 0.05 | 0.1 | 0.12 rad | 0.037 m |
-| G1 right arm | `right_palm` | 0.035 | 0.1 | 0.12 rad | – |
+| | frame | $\lambda$ | $w_o$ | $w_\ell$ | $\Delta q_{\max}$ | $s_{\mathrm{open}}$ |
+|---|---|---|---|---|---|---|
+| YAM | `grasp_site` | 0.05 | 0.5 | 0.1 | 0.12 rad | 0.037 m |
+| G1 right arm | `right_palm` | 0.035 | 0.5 | 0.1 | 0.12 rad | – |
+| PolyUMI mount | `grasp_site` | 0.05 | 0.5 | 0.1 | 0.12 | 0.02737 m |
 
 The stock G1 hand moves rigidly with the wrist. Both robots are gravity-compensated so the position servo has no static tracking error.
 

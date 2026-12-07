@@ -9,9 +9,16 @@ import numpy as np
 
 from octeleop.quest import Frame, controller_offset
 
-SIGNALS = ("ee_pos", "gripper", "contact.left", "contact.right", "cube_pos")
-UNITS = {"ee_pos": "m", "gripper": "m", "contact.left": "", "contact.right": "", "cube_pos": "m"}
-TOL = {"ee_pos": 1e-3, "gripper": 2e-4, "contact.left": 0.5, "contact.right": 0.5, "cube_pos": 1e-3}  # see calibrate()
+SIGNALS = ("ee_pos", "ee_rot6d", "gripper", "contact.left", "contact.right", "cube_pos")
+UNITS = {"ee_pos": "m", "ee_rot6d": "", "gripper": "m", "contact.left": "", "contact.right": "", "cube_pos": "m"}
+TOL = {
+    "ee_pos": 1e-3,
+    "ee_rot6d": 1e-3,
+    "gripper": 2e-4,
+    "contact.left": 0.5,
+    "contact.right": 0.5,
+    "cube_pos": 1e-3,
+}  # see calibrate()
 PERSIST = 3  # samples a difference must last before it counts as a divergence
 LIFT = 0.05  # final cube height above its lowest point, m, that counts as a lift
 JITTER = 1e-5  # std of the initial-qpos noise calibrate() uses to stand in for cross-machine float differences
@@ -221,7 +228,7 @@ def calibrate(root, episode=0, runs=3, jitter=JITTER, seed=0):
 
 def corrupt(src, dst, kind, delay=1):
     """Copy a dataset and damage its action column only: 'delay' lags the gripper command by `delay` frames,
-    'achieved' replaces the commanded xyz with the achieved observation.ee_pos. The reference trace stays intact."""
+    'achieved' replaces the commanded pose with the achieved observation.ee_pos and ee_rot6d. The reference trace stays intact."""
     import pyarrow as pa
     import pyarrow.parquet as pq
 
@@ -233,10 +240,11 @@ def corrupt(src, dst, kind, delay=1):
         for episode in np.unique(episodes):
             rows = np.flatnonzero(episodes == episode)
             if kind == "delay":
-                gripper = action[rows, 3]
-                action[rows, 3] = np.concatenate([np.repeat(gripper[:1], delay), gripper])[: len(rows)]
+                gripper = action[rows, -1]
+                action[rows, -1] = np.concatenate([np.repeat(gripper[:1], delay), gripper])[: len(rows)]
             elif kind == "achieved":
-                action[rows, :3] = np.stack(table["observation.ee_pos"].to_numpy(zero_copy_only=False))[rows]
+                for cols, key in ((slice(0, 3), "observation.ee_pos"), (slice(3, 9), "observation.ee_rot6d")):
+                    action[rows, cols] = np.stack(table[key].to_numpy(zero_copy_only=False))[rows]
             else:
                 raise ValueError(kind)
         column = pa.array(action.tolist(), type=table.schema.field("action").type)
@@ -245,7 +253,7 @@ def corrupt(src, dst, kind, delay=1):
 
 def _self_check():
     t = np.arange(10, dtype=float)
-    ref = {"ee_pos": np.zeros((10, 3)), "gripper": t * 0, "cube_pos": np.zeros((10, 3))}
+    ref = {"ee_pos": np.zeros((10, 3)), "ee_rot6d": np.zeros((10, 6)), "gripper": t * 0, "cube_pos": np.zeros((10, 3))}
     ref |= {"contact.left": t * 0, "contact.right": t * 0}
     rep = {k: v.copy() for k, v in ref.items()}
     rep["gripper"][[2, 6, 7, 8]] = 0.01  # one blip, then a held divergence from sample 6

@@ -3,13 +3,13 @@
 Drive simulated robots and handheld grippers in [mjlab](https://github.com/mujocolab/mjlab) with a Quest 2 right Touch controller. Record LeRobot datasets with fingertip tactile, and check that each recording replays.
 
 **TL;DR**
-- **Teleop.** The grip clutches the hand and the trigger closes the gripper. A Viser view runs in the browser.
+- **Teleop.** The grip clutches the hand's 6-DoF pose and the trigger closes the gripper. A Viser view runs in the browser.
 - **Embodiments.**
   - YAM arm
   - Unitree G1 right arm
   - PolyUMI handheld gripper, converted from its Onshape CAD
   - specialist handheld grippers, two of them on a tabletop
-- **Data.** A LeRobotDataset v3.0 at 50 Hz, with wrist and external cameras and 16×16 tactile maps. HG-DAgger is built in.
+- **Data.** A LeRobotDataset v3.0 at 50 Hz: pose actions with 6D rotation, wrist and external cameras, 16×16 tactile maps. HG-DAgger is built in.
 - **Audit.** `audit.py` re-executes a recorded episode and reports `REPRODUCED`, `OUTCOME ONLY` or `NOT REPRODUCED`, with the first divergence.
 
 ## Videos
@@ -51,7 +51,7 @@ PolyUMI needs its CAD once. Export the gripper assembly from [Onshape](https://c
 | `teleop.py` | Quest stream → clutch → IK → mjlab env, with an optional recorder and policy |
 | `audit.py` | `example`, `check`, `view`, `corrupt` and `calibrate` for the replay audit |
 | `render.py` | Viser previews in `docs/*.gif` from scripted controller input |
-| `octeleop/envs.py` | Robot registry: YAM, G1 and PolyUMI on a slide mount over the desk |
+| `octeleop/envs.py` | Robot registry: YAM, G1 and PolyUMI on a 6-DoF mount over the desk |
 | `octeleop/polyumi.py` | Onshape GLB → MJCF, with the rack-gear-trigger linkage, the PolyTouch skin and the GoPro camera |
 | `octeleop/tabletop.py` | Two specialist grippers on specialist_sim's desk, in its episode format. `python -m octeleop.tabletop out.mp4` |
 | `octeleop/tactile.py` | MuJoCo `tactile` taxel patches and the skin reader |

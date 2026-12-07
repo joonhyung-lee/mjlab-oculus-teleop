@@ -10,14 +10,15 @@
 |---|---|---|
 | `observation.state` | 8 / 29 | joint positions |
 | `observation.ee_pos` | 3 | measured `grasp_site` / `right_palm` position |
+| `observation.ee_rot6d` | 6 | measured orientation, first two rotation-matrix columns |
 | `observation.tactile.left`, `.right` | 16×16 / – | gel compression per taxel (mm); YAM both pads, PolyUMI `.left` only |
 | `observation.images.wrist` | 240×320×3 video | D405 wrist camera / head camera |
 | `observation.images.external` | 240×320×3 video | fixed world camera |
-| `action` | 4 / 3 | commanded target $p^\star$, world frame, m (+ left-finger slide target, m, YAM) |
+| `action` | 10 / 9 | commanded pose: $p^\star$ (m) and $C^\star$ in 6D, world frame (+ left-finger slide target, m) |
 | `action.joint` | 8 / 29 | joint position targets after IK |
 | `complementary_info.is_intervention` | 1 | 1 while the grip is held |
 
-`action` is a command, never a reading. `x, y, z` is the commanded `grasp_site` / `right_palm` position in the world frame, in meters. YAM's `gripper` is the commanded left-finger slide position, in meters (0 closed, 0.037 open). Frame $t$ pairs `observation.*` sampled before control step $t$ with the action held for all of step $t$ (4 physics substeps, 20 ms). Its effect first shows in frame $t+1$. The achieved states are `observation.ee_pos` and `observation.state`. `meta/replay/` holds what the [replay audit](#audit-a-demonstration-replay) needs.
+`action` is a command, never a reading. `x, y, z` is the commanded `grasp_site` / `right_palm` position in the world frame, in meters. `r00, r10, r20, r01, r11, r21` are the first two columns of the commanded orientation $C^\star$ ([control](control.md#target)). YAM's `gripper` is the commanded left-finger slide position, in meters (0 closed, 0.037 open). Frame $t$ pairs `observation.*` sampled before control step $t$ with the action held for all of step $t$ (4 physics substeps, 20 ms). Its effect first shows in frame $t+1$. The achieved states are `observation.ee_pos`, `observation.ee_rot6d` and `observation.state`. `meta/replay/` holds what the [replay audit](#audit-a-demonstration-replay) needs.
 
 Train with LeRobot as usual, for example `lerobot-train --dataset.repo_id=local/yam-lift --dataset.root=data/yam-lift --policy.type=act`.
 
@@ -70,14 +71,15 @@ A difference counts as a divergence once it lasts 3 samples (60 ms). The report 
 
 ### Tolerances
 
-`audit.py calibrate DIR` runs clean replays and reports the largest error for each signal. Three replays in fresh processes on CPU were bit-identical to the recording, so they show no spread. To stand in for float differences across machines, three further replays start from an initial `qpos` jittered with σ = 1e-5. Each tolerance is about 10× the largest jittered error. A contact mismatch counts only if it lasts 3 samples.
+`audit.py calibrate DIR` runs clean replays and reports the largest error for each signal. Three replays in fresh processes on CPU were bit-identical to the recording, so they show no spread. To stand in for float differences across machines, three further replays start from an initial `qpos` jittered with σ = 1e-5. Each tolerance is at least 6× the largest jittered error. A contact mismatch counts only if it lasts 3 samples.
 
 | Signal | Fresh-process replays (×3) | Jittered replays (×3) | Tolerance |
 |---|---|---|---|
-| `ee_pos` | 0 | 7.9e-5 m | 1e-3 m |
-| `gripper` | 0 | 1.9e-5 m | 2e-4 m |
+| `ee_pos` | 0 | 2.5e-5 m | 1e-3 m |
+| `ee_rot6d` | 0 | 1.5e-4 | 1e-3 |
+| `gripper` | 0 | 3.5e-5 m | 2e-4 m |
 | `contact.left`, `.right` | 0 | 0 | flip lasting 3 samples |
-| `cube_pos` | 0 | 5.6e-5 m | 1e-3 m |
+| `cube_pos` | 0 | 3.2e-5 m | 1e-3 m |
 
 ### Catching corrupted demonstrations
 
@@ -86,7 +88,7 @@ A difference counts as a divergence once it lasts 3 samples (60 ms). The report 
 ```bash
 .venv/bin/python audit.py corrupt data/audit/clean data/audit/delay1 --delay 1      # gripper command 1 frame late
 .venv/bin/python audit.py corrupt data/audit/clean data/audit/delay55 --delay 55    # 55 frames (1.1 s) late
-.venv/bin/python audit.py corrupt data/audit/clean data/audit/achieved --achieved   # xyz = achieved observation.ee_pos
+.venv/bin/python audit.py corrupt data/audit/clean data/audit/achieved --achieved   # pose = achieved observation.ee_pos, ee_rot6d
 ```
 
 | Episode | Verdict | Cube rise, recorded / replayed | First divergence |

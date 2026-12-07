@@ -171,7 +171,7 @@ def build():
 class Tabletop:
     """The compiled scene: hands follow specialist-format states; read tactile, contact, objects and wrist images."""
 
-    def __init__(self):
+    def __init__(self, start=None):
         import mujoco
 
         from octeleop.tactile import Skin
@@ -192,7 +192,25 @@ class Tabletop:
             f"{h}.{f}": {m.body(f"{h}/{f}_finger").id, m.body(f"{h}/{f}_finger_tag").id} for h in HANDS for f in FINGERS
         }
         self.objects = {name: m.body(name).id for name in OBJECTS}
+        self.free = [m.jnt_qposadr[m.joint(f"{h}/free").id] for h in HANDS]
+        self.coupled = [m.jnt_qposadr[m.joint(f"{h}/left_finger").id] for h in HANDS]
+        if start is not None:
+            self.place(start)
         mujoco.mj_forward(m, self.data)
+
+    def place(self, state):
+        """Put both hands at `state` (2, 8) at rest, so the first row commands no jump. A finger servo snapping
+        from closed to open spins the light, welded hand."""
+        import mujoco
+
+        d = self.data
+        for i, row in enumerate(np.asarray(state, float)):
+            d.mocap_pos[self.mocap[i]], d.mocap_quat[self.mocap[i]] = row[:3], row[3:7]
+            d.qpos[self.free[i] : self.free[i] + 7] = row[:7]
+            d.qpos[self.finger[i]], d.qpos[self.coupled[i]] = -row[7], row[7]
+            d.ctrl[self.grip[i]] = -row[7]
+        d.qvel[:] = 0
+        mujoco.mj_forward(self.model, d)
 
     def step(self, state):
         """Drive both hands to `state` (2, 8) for one 100 Hz row."""
@@ -308,7 +326,7 @@ def render(state, out, fps=50, size=(1280, 720)):
 
     from octeleop.tactile import colorize
 
-    t = Tabletop()
+    t = Tabletop(state[0])
     width, height = size
     side = width - height * 4 // 3
     scene, wrist = mujoco.Renderer(t.model, height, width - side), mujoco.Renderer(t.model, side * 3 // 4, side)

@@ -3,7 +3,7 @@
 python audit.py example DIR                  record one scripted YAM cube lift through the Quest session loop
 python audit.py check DIR [--episode N]      headless verdict; exit 0 only if outcome and trajectory reproduce
 python audit.py corrupt DIR OUT --delay K    copy with the gripper command lagged K frames
-python audit.py corrupt DIR OUT --achieved   copy with commanded xyz replaced by the achieved observation.ee_pos
+python audit.py corrupt DIR OUT --achieved   copy with the commanded pose replaced by the achieved ee_pos, ee_rot6d
 python audit.py calibrate DIR [--runs 3]     clean replays (fresh processes, then jittered): largest error per signal
 python audit.py view DIR [--episode N]       Viser: both executions on one timeline, jump to the first divergence
 """

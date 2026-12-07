@@ -27,6 +27,7 @@ MIDLINE, TIP_Y, TOP_Z = -0.02065, 0.211, 0.08975
 DOWN = (0.5, -0.5, 0.5, -0.5)
 LENS = (-0.021, 0.001, 0.1602)
 WINDOW_Y, WINDOW_Z = (0.106, 0.209), (0.0612, 0.0850)
+GRASP = np.array((MIDLINE, TIP_Y - 0.012, (WINDOW_Z[0] + WINDOW_Z[1]) / 2))
 BODIES = {
     "left_finger": (
         "finger_holder_polytouch", "finger shell", "mirror", "sensor acrylic", "side window", "side window 2",
@@ -171,7 +172,7 @@ def convert(glb, out=CACHE):
         )
     for finger in ("left_finger", "right_finger"):
         spec.add_exclude(bodyname1="base", bodyname2=finger)
-    base.add_site(name="grasp_site", pos=(MIDLINE, TIP_Y - 0.012, (WINDOW_Z[0] + WINDOW_Z[1]) / 2), size=[0.004])
+    base.add_site(name="grasp_site", pos=GRASP, size=[0.004])
     base.add_site(name="tcp", pos=(MIDLINE, TIP_Y, TOP_Z), quat=(0.70710678, -0.70710678, 0, 0), size=[0.004])
     base.add_camera(name="gopro", pos=LENS, xyaxes=(1, 0, 0, 0, 0, 1), fovy=90)
     add_patch(spec, left, "left_pad", window_taxels(spec))

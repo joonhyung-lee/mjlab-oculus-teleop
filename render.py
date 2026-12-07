@@ -15,6 +15,15 @@ from octeleop.quest import Clutch, Frame, controller_offset
 DOCS = Path(__file__).resolve().parent / "docs"
 
 
+def quat(control):
+    """The clutch's target rotation as the wxyz quaternion the IK action takes."""
+    import mujoco
+
+    out = np.zeros(4)
+    mujoco.mju_mat2Quat(out, control.rotation.ravel())
+    return out.tolist()
+
+
 def render_grasp(name, grasp_dz):
     """Approach, grasp grasp_dz above the cube's middle, lift, hold; writes docs/{name}-ego.gif."""
     robot = ROBOTS[name]
@@ -25,9 +34,9 @@ def render_grasp(name, grasp_dz):
         site = model.site("robot/grasp_site").id
         cube = model.body("cube/cube").id
         start = data.site_xpos[0, site].tolist()
-        control = Clutch(start, robot.opening)
+        control = Clutch(start, data.site_xmat[0, site].numpy(), robot.opening)
         for _ in range(25):
-            env.step(torch.tensor([[*start, control.opening]]))
+            env.step(torch.tensor([[*start, *quat(control), control.opening]]))
         cube_x, cube_y, resting_height = data.xpos[0, cube].tolist()
         wrist = model.camera(robot.wrist_camera).id
         if model.cam_sensorsize[wrist, 1] > 0:
@@ -59,8 +68,12 @@ def render_grasp(name, grasp_dz):
                     blend = min(1.0, index / (steps * 0.7))
                     position = tuple(a + (b - a) * blend for a, b in zip(previous_xyz, xyz))
                     pressure = previous_trigger + (trigger - previous_trigger) * blend
-                    control.update(Frame(position, True, pressure), 0, data.site_xpos[0, site].tolist())
-                    _, _, terminated, truncated, _ = env.step(torch.tensor([[*control.target, control.opening]]))
+                    control.update(
+                        Frame(position, True, pressure), 0, data.site_xpos[0, site].tolist(), data.site_xmat[0, site]
+                    )
+                    _, _, terminated, truncated, _ = env.step(
+                        torch.tensor([[*control.target, *quat(control), control.opening]])
+                    )
                     if bool(terminated[0] | truncated[0]):
                         raise RuntimeError("The teaser episode reset during scripted input")
                     rise = float(data.xpos[0, cube, 2]) - resting_height
@@ -97,7 +110,7 @@ def render_g1():
         model, data = env.sim.mj_model, env.sim.data
         palm = model.site("robot/right_palm").id
         start = data.site_xpos[0, palm].clone()
-        control = Clutch(start.tolist())
+        control = Clutch(start.tolist(), data.site_xmat[0, palm].numpy())
         camera = model.camera("robot/ego").id
         fov = radians(float(model.cam_fovy[camera]))
         external = look_at(*ROBOTS["g1"].external_view, 45)
@@ -117,8 +130,8 @@ def render_g1():
                 for index in range(steps):
                     t = min(1, index / (0.7 * steps))
                     xyz = tuple(a + (b - a) * t for a, b in zip(previous, goal))
-                    control.update(Frame(xyz, True, 0), 0, data.site_xpos[0, palm].tolist())
-                    env.step(torch.tensor([control.target]))
+                    control.update(Frame(xyz, True, 0), 0, data.site_xpos[0, palm].tolist(), data.site_xmat[0, palm])
+                    env.step(torch.tensor([[*control.target, *quat(control)]]))
                     if index % 3:
                         continue
                     scene.update(data)

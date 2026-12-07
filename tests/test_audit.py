@@ -50,7 +50,7 @@ class AuditTests(unittest.TestCase):
     def test_achieved_state_as_command_is_caught(self):
         report = self.damaged("achieved", "achieved")
         self.assertEqual(report.verdict, "NOT REPRODUCED")
-        self.assertEqual(report.first["signal"], "ee_pos")
+        self.assertIn(report.first["signal"], ("ee_pos", "ee_rot6d"))
         self.assertLess(report.first["time"], 0.5)
 
     def test_one_frame_gripper_delay_keeps_the_outcome(self):

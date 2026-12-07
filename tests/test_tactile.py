@@ -5,7 +5,6 @@ import unittest
 
 import numpy as np
 
-from octeleop.quest import Clutch
 from octeleop.tactile import COLS, ROWS, colorize, grid
 
 
@@ -34,7 +33,7 @@ class GraspTests(unittest.TestCase):
         m, d = teleop.env.sim.mj_model, teleop.env.sim.data
         cube = m.body("cube/cube").id
         cx, cy, rest = d.xpos[0, cube].tolist()
-        control = Clutch(teleop.tip())
+        control = teleop.clutch()
 
         def drive(target, opening, steps):
             control.target, control.opening = target, opening

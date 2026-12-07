@@ -12,8 +12,8 @@ def gravity_compensate(spec):
     return spec
 
 
-def ik_action(frame, actuators, damping):
-    """Position-only damped least-squares IK on a site. README "Control" gives the math."""
+def ik_action(frame, actuators, damping, orientation_weight=0.5):
+    """Damped least-squares IK on a site's absolute pose (position + wxyz). docs/control.md gives the math."""
     from mjlab.envs.mdp.actions import DifferentialIKActionCfg
 
     return DifferentialIKActionCfg(
@@ -22,7 +22,7 @@ def ik_action(frame, actuators, damping):
         frame_type="site",
         frame_name=frame,
         use_relative_mode=False,
-        orientation_weight=0.0,
+        orientation_weight=orientation_weight,
         damping=damping,
         max_dq=0.12,
         joint_limit_weight=0.1,
@@ -81,9 +81,11 @@ def g1_cfg():
 
 
 def polyumi_cfg():
-    """PolyUMI handheld gripper over specialist_sim's desk on an x/y/z slide mount, no arm. Actions: grasp_site xyz,
-    left finger travel. Run `python -m octeleop.polyumi GLB` once first."""
+    """PolyUMI handheld gripper over specialist_sim's desk on a 6-DoF mount (x/y/z slides, then three hinges about
+    grasp_site), no arm. Actions: grasp_site pose, left finger travel. Run `python -m octeleop.polyumi GLB` first.
+    MjSpec hinge ranges are in degrees."""
     import mujoco
+    import numpy as np
     from mjlab.actuator import BuiltinPositionActuatorCfg
     from mjlab.entity import EntityArticulationInfoCfg, EntityCfg
     from mjlab.envs import ManagerBasedRlEnvCfg
@@ -98,9 +100,17 @@ def polyumi_cfg():
     def robot_spec():
         spec = mujoco.MjSpec()
         mount = spec.worldbody.add_body(name="mount", explicitinertial=True, mass=0.01, inertia=(1e-5,) * 3)
-        for axis, name in zip(((1, 0, 0), (0, 1, 0), (0, 0, 1)), "xyz"):
+        axes = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
+        for axis, name in zip(axes, "xyz"):
             mount.add_joint(name=f"mount_{name}", type=mujoco.mjtJoint.mjJNT_SLIDE, axis=axis, range=(-0.4, 0.4))
-        mount.add_frame(quat=polyumi.DOWN).attach_body(polyumi.gripper_spec().body("base"), "", "")
+        for axis, name in zip(axes, "xyz"):
+            mount.add_joint(
+                name=f"mount_r{name}", type=mujoco.mjtJoint.mjJNT_HINGE, axis=axis, range=(-85, 85), armature=0.1
+            )
+        down = np.zeros(9)
+        mujoco.mju_quat2Mat(down, polyumi.DOWN)
+        grasp = down.reshape(3, 3) @ polyumi.GRASP
+        mount.add_frame(pos=-grasp, quat=polyumi.DOWN).attach_body(polyumi.gripper_spec().body("base"), "", "")
         return gravity_compensate(spec)
 
     def desk_spec():
@@ -111,7 +121,7 @@ def polyumi_cfg():
     robot = EntityCfg(
         spec_fn=robot_spec,
         init_state=EntityCfg.InitialStateCfg(
-            pos=(-0.073, -0.021, TOP + 0.35),
+            pos=(0.0, 0.0, TOP + 0.15),
             joint_pos={
                 "(left|right)_finger": polyumi.OPEN,
                 "mount_.*": 0.0,
@@ -123,7 +133,10 @@ def polyumi_cfg():
         articulation=EntityArticulationInfoCfg(
             actuators=(
                 BuiltinPositionActuatorCfg(
-                    target_names_expr=("mount_.*",), stiffness=3000, damping=150, effort_limit=200
+                    target_names_expr=("mount_[xyz]",), stiffness=3000, damping=150, effort_limit=200
+                ),
+                BuiltinPositionActuatorCfg(
+                    target_names_expr=("mount_r.*",), stiffness=1000, damping=50, effort_limit=20
                 ),
                 BuiltinPositionActuatorCfg(
                     target_names_expr=("left_finger",), stiffness=400, damping=20, effort_limit=20

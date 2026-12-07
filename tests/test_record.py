@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from octeleop.audit import ScriptedStream
-from octeleop.quest import Frame
+from octeleop.quest import Frame, to_6d
 
 
 def grip(z, **buttons):
@@ -95,7 +95,8 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(flags, [1.0] * 21 + [0.0] * 5 + [1.0] * 10)
         self.assertEqual({r["task"] for r in rows}, {"Lift the cube."})
         self.assertEqual(rows[0]["observation.state"].shape, (8,))
-        self.assertEqual(rows[0]["action"].shape, (4,))
+        self.assertEqual(rows[0]["action"].shape, (10,))
+        self.assertEqual(rows[0]["observation.ee_rot6d"].shape, (6,))
         self.assertEqual(rows[0]["action.joint"].shape, (8,))
         self.assertEqual(rows[0]["observation.tactile.left"].shape, (16, 16))
         self.assertEqual(rows[0]["observation.tactile.right"].shape, (16, 16))
@@ -123,9 +124,9 @@ class RecordTests(unittest.TestCase):
         from octeleop.session import Teleop
 
         probe = Teleop(ROBOTS["g1"], "cpu")
-        start = probe.tip()
+        start, rot6d = probe.tip(), to_6d(probe.tip_rot())
         probe.env.close()
-        policy = FakePolicy((start[0], start[1], start[2] + 0.03))
+        policy = FakePolicy((start[0], start[1], start[2] + 0.03, *rot6d))
         root, sent = self.session("g1", frames, cameras=False, policy=policy)
 
         rows = [self.load(root)[i] for i in range(30)]
@@ -134,12 +135,12 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(policy.calls, 20)
         self.assertEqual(policy.resets, 3)  # session start, human hands back, A resets the episode
         for i, row in enumerate(rows):
-            np.testing.assert_allclose(row["action"].numpy(), sent[i], atol=1e-6)
+            np.testing.assert_allclose(row["action"].numpy()[:3], sent[i][:3], atol=1e-6)
             if not flags[i]:
-                np.testing.assert_allclose(sent[i], policy.action, atol=1e-6)
+                np.testing.assert_allclose(row["action"].numpy(), policy.action, atol=1e-6)
         # The human takes over where the policy left the palm, not where the clutch last latched.
-        np.testing.assert_allclose(sent[10], rows[10]["observation.ee_pos"].numpy(), atol=1e-5)
-        self.assertEqual(rows[0]["action"].shape, (3,))
+        np.testing.assert_allclose(sent[10][:3], rows[10]["observation.ee_pos"].numpy(), atol=1e-5)
+        self.assertEqual(rows[0]["action"].shape, (9,))
         self.assertNotIn("observation.tactile.left", rows[0])  # G1's stock hand has no skin
 
 

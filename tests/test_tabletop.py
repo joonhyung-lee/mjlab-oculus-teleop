@@ -16,7 +16,7 @@ class TabletopTests(unittest.TestCase):
         from octeleop.tabletop import Tabletop, bimanual_demo
 
         cls.timestamp, cls.state = bimanual_demo()
-        cls.scene = t = Tabletop()
+        cls.scene = t = Tabletop(cls.state[0])
         cls.carry_maps, cls.peak = None, 0.0
         for row in cls.state:
             t.step(row)
@@ -33,6 +33,15 @@ class TabletopTests(unittest.TestCase):
         self.assertGreater(self.peak - TOP, 0.1)
         self.assertLess(np.abs(cube[:2] - TAPE).max(), 0.023)
         self.assertAlmostEqual(cube[2], TOP + 0.015, delta=0.003)
+
+    def test_hands_stay_upright_from_the_first_row(self):
+        from octeleop.tabletop import Tabletop
+
+        t = Tabletop(self.state[0])
+        for row in self.state[:200]:
+            t.step(row)
+            for tag, mocap in zip(t.tag, t.mocap):
+                self.assertGreater(abs(np.dot(t.data.xquat[tag], t.data.mocap_quat[mocap])), np.cos(np.radians(5) / 2))
 
     def test_tube_stays_lifted(self):
         from octeleop.tabletop import TOP

@@ -68,22 +68,39 @@ class GraspTests(unittest.TestCase):
         import torch
 
         from octeleop.envs import ROBOTS
+        from octeleop.quest import to_6d
         from octeleop.session import Teleop
 
         torch.set_grad_enabled(False)
         teleop = Teleop(ROBOTS["polyumi"], "cpu")
         self.addCleanup(teleop.env.close)
         x, y, z = teleop.probe()["cube_pos"]
-        opening = ROBOTS["polyumi"].opening
+        opening, rot6d = ROBOTS["polyumi"].opening, to_6d(teleop.tip_rot())
         for target, grip, steps in (((x, y, z + 0.12), opening, 60), ((x, y, z), opening, 60), ((x, y, z), 0.0, 40)):
             for _ in range(steps):
-                teleop.step([*target, grip])
+                teleop.step([*target, *rot6d, grip])
         self.assertGreater(teleop.skin.maps()["left"].max(), 0.5)
         for _ in range(80):
-            teleop.step([x, y, z + 0.15, 0.0])
+            teleop.step([x, y, z + 0.15, *rot6d, 0.0])
         state = teleop.probe()
         self.assertGreater(state["cube_pos"][2] - z, 0.12)
         self.assertEqual((state["contact.left"], state["contact.right"]), (1.0, 1.0))
+
+    def test_tracks_a_45_degree_yaw(self):
+        import torch
+
+        from octeleop.envs import ROBOTS
+        from octeleop.quest import to_6d
+        from octeleop.session import Teleop
+
+        torch.set_grad_enabled(False)
+        teleop = Teleop(ROBOTS["polyumi"], "cpu")
+        self.addCleanup(teleop.env.close)
+        c = s = np.sqrt(0.5)
+        target = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]]) @ teleop.tip_rot()
+        for _ in range(100):
+            teleop.step([*teleop.tip(), *to_6d(target), ROBOTS["polyumi"].opening])
+        np.testing.assert_allclose(teleop.tip_rot(), target, atol=0.01)
 
 
 if __name__ == "__main__":

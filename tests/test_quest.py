@@ -8,14 +8,14 @@ from unittest.mock import patch
 
 import numpy as np
 
-from octeleop.quest import Clutch, Frame, QuestStream, controller_offset, parse_frame
+from octeleop.quest import Clutch, Frame, QuestStream, controller_offset, from_6d, parse_frame, to_6d
 
 PACKET = "r:1 0 0 0.1 0 1 0 0.2 0 0 1 -0.3 0 0 0 1&R,RG,rightTrig 0.75"
 
 
 class QuestTests(unittest.TestCase):
     def test_packet(self):
-        self.assertEqual(parse_frame(PACKET), Frame((0.1, 0.2, -0.3), True, 0.75))
+        self.assertEqual(parse_frame(PACKET), Frame((0.1, 0.2, -0.3), True, 0.75, rot=(1, 0, 0, 0, 1, 0, 0, 0, 1)))
         self.assertIsNone(parse_frame(PACKET.replace("&R,", "&L,")))
         self.assertIsNone(parse_frame(PACKET.replace("0.2", "nan")))
         frame = parse_frame(PACKET + ",A,B")
@@ -33,20 +33,37 @@ class QuestTests(unittest.TestCase):
                 self.assertIsNone(parse_frame(packet))
 
     def test_clutch(self):
-        clutch = Clutch((1, 2, 3))
+        clutch = Clutch((1, 2, 3), np.eye(3))
         tip = (1, 2, 3)
-        clutch.update(Frame((0, 0, 0), True, 0), 1, tip)
-        clutch.update(Frame((1, 2, 3), True, 1), 1, tip)
+        clutch.update(Frame((0, 0, 0), True, 0), 1, tip, np.eye(3))
+        clutch.update(Frame((1, 2, 3), True, 1), 1, tip, np.eye(3))
         self.assertEqual(clutch.target, (-2, 1, 5))
         self.assertEqual(clutch.opening, 0)
-        clutch.update(None, 1, tip)
+        clutch.update(None, 1, tip, np.eye(3))
         self.assertEqual(clutch.target, (-2, 1, 5))
-        clutch.update(Frame((8, 8, 8), True, 0), 2, tip)
+        clutch.update(Frame((8, 8, 8), True, 0), 2, tip, np.eye(3))
         self.assertEqual(clutch.target, tip)
-        clutch.update(Frame((9, 9, 9), True, 0), 3, tip)
+        clutch.update(Frame((9, 9, 9), True, 0), 3, tip, np.eye(3))
         self.assertEqual(clutch.target, tip)
-        clutch.update(Frame(np.add((9, 9, 9), controller_offset((0.1, -0.2, 0.3))), True, 0), 3, tip)
+        clutch.update(Frame(np.add((9, 9, 9), controller_offset((0.1, -0.2, 0.3))), True, 0), 3, tip, np.eye(3))
         np.testing.assert_allclose(clutch.target, np.add(tip, (0.1, -0.2, 0.3)))
+
+    def test_clutch_rotation(self):
+        """Turning the controller 90 degrees about headset up (+y) turns the target 90 degrees about world up (+z)."""
+        anchor = np.array([[0.0, 0.0, 1.0], [-1.0, 0.0, 0.0], [0.0, -1.0, 0.0]])
+        clutch = Clutch((0, 0, 0), anchor)
+        clutch.update(Frame((0, 0, 0), True, 0, rot=tuple(np.eye(3).ravel())), 1, (0, 0, 0), anchor)
+        turn = np.array([[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]])
+        clutch.update(Frame((0, 0, 0), True, 0, rot=tuple(turn.ravel())), 1, (0, 0, 0), anchor)
+        world_up = np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
+        np.testing.assert_allclose(clutch.rotation, world_up @ anchor, atol=1e-12)
+        clutch.update(Frame((0, 0, 0), True, 0), 1, (0, 0, 0), anchor)
+        np.testing.assert_allclose(clutch.rotation, world_up @ anchor, atol=1e-12)
+
+    def test_6d_round_trip(self):
+        rotation = np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
+        np.testing.assert_allclose(from_6d(to_6d(rotation)), rotation, atol=1e-12)
+        np.testing.assert_allclose(from_6d(2 * to_6d(rotation) + [0, 0, 0, 0.3, 0, 0]), rotation, atol=1e-12)
 
     @contextlib.contextmanager
     def stream(self, *packets):

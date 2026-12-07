@@ -17,7 +17,7 @@ from octeleop.quest import Clutch, QuestStream
 def smoke(teleop):
     """Headset-free check: command +4 cm through the live action path."""
     start = teleop.tip()
-    control = Clutch((start[0], start[1], start[2] + 0.04))
+    control = Clutch((start[0], start[1], start[2] + 0.04), teleop.tip_rot())
     for _ in range(100):
         if teleop.step(teleop.human_action(control)):
             raise RuntimeError("Smoke episode reset before reaching the target")

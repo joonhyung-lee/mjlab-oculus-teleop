@@ -3,7 +3,7 @@
 import itertools
 import time
 
-from octeleop.quest import Clutch
+from octeleop.quest import Clutch, from_6d, to_6d
 
 STATE = ("qpos", "qvel", "qacc_warmstart", "ctrl")
 
@@ -21,7 +21,7 @@ class Teleop:
         reset(self.env, seed=7)
         self.entity = self.env.scene["robot"]
         self.site = self.env.sim.mj_model.site(f"robot/{robot.site}").id
-        self.action = torch.zeros((1, 4 if robot.gripper else 3), device=device)
+        self.action = torch.zeros((1, 8 if robot.gripper else 7), device=device)
         self.skin = None
         if robot.pads:
             from octeleop.tactile import Skin
@@ -32,6 +32,12 @@ class Teleop:
 
     def tip(self):
         return self.env.sim.data.site_xpos[0, self.site].tolist()
+
+    def tip_rot(self):
+        return self.env.sim.data.site_xmat[0, self.site].cpu().numpy().reshape(3, 3)
+
+    def clutch(self):
+        return Clutch(self.tip(), self.tip_rot(), self.robot.opening)
 
     def reset(self):
         from octeleop.envs import reset
@@ -58,7 +64,11 @@ class Teleop:
         import numpy as np
 
         sim = self.env.sim
-        out = {"ee_pos": np.asarray(self.tip()), "qpos": sim.data.qpos[0].cpu().numpy().copy()}
+        out = {
+            "ee_pos": np.asarray(self.tip()),
+            "ee_rot6d": to_6d(self.tip_rot()),
+            "qpos": sim.data.qpos[0].cpu().numpy().copy(),
+        }
         if self.robot.gripper:
             out["gripper"] = self.entity.data.joint_pos[0, self.entity.joint_names.index("left_finger")].item()
         for side in self.robot.fingers:
@@ -70,7 +80,9 @@ class Teleop:
         return out
 
     def human_action(self, control):
-        return [*control.target, control.opening] if self.robot.gripper else list(control.target)
+        """[x, y, z, 6D rotation, (gripper)]: the dataset's action layout."""
+        pose = [*control.target, *to_6d(control.rotation)]
+        return [*pose, control.opening] if self.robot.gripper else pose
 
     def observe(self):
         """LeRobot-keyed numpy observation of the current state."""
@@ -79,6 +91,7 @@ class Teleop:
         obs = {
             "observation.state": self.entity.data.joint_pos[0].cpu().numpy().astype(np.float32),
             "observation.ee_pos": np.asarray(self.tip(), dtype=np.float32),
+            "observation.ee_rot6d": to_6d(self.tip_rot()).astype(np.float32),
         }
         if self.skin:
             for side, depth in self.skin.maps().items():
@@ -94,8 +107,13 @@ class Teleop:
         return self.entity.data.joint_pos_target[0].cpu().numpy().astype(np.float32)
 
     def step(self, action):
-        """Apply one action; return True if the env ended the episode."""
-        self.action[0] = self.action.new_tensor(action)
+        """Apply one dataset-layout action; the IK takes the rotation as a wxyz quaternion. True if the episode ended."""
+        import mujoco
+        import numpy as np
+
+        quat = np.zeros(4)
+        mujoco.mju_mat2Quat(quat, from_6d(action[3:9]).ravel())
+        self.action[0] = self.action.new_tensor([*action[:3], *quat, *action[9:]])
         _, _, terminated, truncated, _ = self.env.step(self.action)
         return bool(terminated[0] | truncated[0])
 
@@ -132,7 +150,7 @@ class Policy:
 def run(teleop, stream, policy=None, recorder=None, on_step=None, steps=None, realtime=True):
     """Control loop. Grip held = human drives through the clutch; otherwise the policy acts (HG-DAgger)
     or the last target holds. Quest A saves the episode, B discards it; both reset the env."""
-    control = Clutch(teleop.tip(), teleop.robot.opening)
+    control = teleop.clutch()
     human_before = pressed = False
     if policy:
         policy.reset()
@@ -140,7 +158,7 @@ def run(teleop, stream, policy=None, recorder=None, on_step=None, steps=None, re
         tick = time.monotonic()
         frame, generation = stream.sample()
         human = frame is not None and frame.grip
-        control.update(frame, generation, teleop.tip())
+        control.update(frame, generation, teleop.tip(), teleop.tip_rot())
         if policy and human_before and not human:
             policy.reset()
         human_before = human
@@ -160,7 +178,7 @@ def run(teleop, stream, policy=None, recorder=None, on_step=None, steps=None, re
             if recorder:
                 recorder.save() if save else recorder.discard("env reset" if ended else "B pressed")
             teleop.reset()
-            control = Clutch(teleop.tip(), teleop.robot.opening)
+            control = teleop.clutch()
             if policy:
                 policy.reset()
         if on_step:

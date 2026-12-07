@@ -7,16 +7,20 @@ import numpy as np
 from octeleop.envs import IMAGE_SIZE
 from octeleop.tactile import COLS, ROWS
 
+ROT6D = ["r00", "r10", "r20", "r01", "r11", "r21"]
+
 
 def features(teleop):
     """Feature schema: joint state, end-effector position, tactile pads, Cartesian and joint actions, intervention flag,
     cameras."""
     joints = list(teleop.entity.joint_names)
     xyz = ["x", "y", "z"]
-    action = [*xyz, "gripper"] if teleop.robot.gripper else xyz
+    pose = [*xyz, *ROT6D]
+    action = [*pose, "gripper"] if teleop.robot.gripper else pose
     out = {
         "observation.state": {"dtype": "float32", "shape": (len(joints),), "names": joints},
         "observation.ee_pos": {"dtype": "float32", "shape": (3,), "names": xyz},
+        "observation.ee_rot6d": {"dtype": "float32", "shape": (6,), "names": ROT6D},
         "action": {"dtype": "float32", "shape": (len(action),), "names": action},
         "action.joint": {"dtype": "float32", "shape": (len(joints),), "names": joints},
         "complementary_info.is_intervention": {"dtype": "float32", "shape": (1,), "names": None},
@@ -113,6 +117,8 @@ def replay_info(teleop, robot_type):
 
 ACTION = {
     "x, y, z": "commanded grasp-site position in the world frame, meters; tracked by damped least-squares IK",
+    "r00..r21": "commanded grasp-site orientation as the 6D representation (Zhou et al. 2019): the first two "
+    "columns of its world rotation matrix, column-major; Gram-Schmidt recovers the matrix",
     "gripper": "commanded left-finger slide position, meters (0 closed; YAM 0.037, PolyUMI 0.0274 open)",
     "timing": "frame t pairs observation.* sampled before step t with the action held for all of step t "
     "(decimation physics substeps, step_dt seconds); its effect first shows in frame t+1",
