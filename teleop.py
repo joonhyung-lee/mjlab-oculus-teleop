@@ -1,37 +1,17 @@
-"""Quest 2 position teleoperation of a simulated robot: python teleop.py --robot {yam,g1}."""
+"""Quest 2 teleoperation of a simulated robot, with optional LeRobot recording and HG-DAgger.
+
+python teleop.py --robot yam --serial <serial>                         # teleop
+python teleop.py --robot yam --serial <serial> --record data/yam       # record demos (A save, B discard)
+python teleop.py --robot yam --serial <serial> --record data/yam-dagger --policy outputs/act/pretrained_model
+"""
 
 import argparse
 import contextlib
 import math
 import time
+from pathlib import Path
 
 from octeleop.quest import Clutch, QuestStream
-
-
-class Teleop:
-    """One env plus the Quest-to-action path shared by the smoke check and the live loop."""
-
-    def __init__(self, robot, device):
-        import torch
-
-        from octeleop.envs import reset
-
-        self.robot = robot
-        self.env = robot.make(device)
-        reset(self.env)
-        self.site = self.env.sim.mj_model.site(f"robot/{robot.site}").id
-        self.action = torch.zeros((1, 4 if robot.gripper else 3), device=device)
-
-    def tip(self):
-        return self.env.sim.data.site_xpos[0, self.site].tolist()
-
-    def step(self, control):
-        """Send the clutch target (and gripper opening); return True if the episode reset."""
-        self.action[0, :3] = self.action.new_tensor(control.target)
-        if self.robot.gripper:
-            self.action[0, 3] = control.opening
-        _, _, terminated, truncated, _ = self.env.step(self.action)
-        return bool(terminated[0] | truncated[0])
 
 
 def smoke(teleop):
@@ -39,7 +19,7 @@ def smoke(teleop):
     start = teleop.tip()
     control = Clutch((start[0], start[1], start[2] + 0.04))
     for _ in range(100):
-        if teleop.step(control):
+        if teleop.step(teleop.human_action(control)):
             raise RuntimeError("Smoke episode reset before reaching the target")
     final = teleop.tip()
     print(f"start={start}, target={control.target}, measured={final}")
@@ -49,7 +29,8 @@ def smoke(teleop):
     print("PASS: simulated robot responded to a Cartesian command.")
 
 
-def live(teleop, name, serial, stack):
+def viewer(teleop, name, stack):
+    """Viser view of the session; returns the per-step update callback."""
     import viser
     from mjlab.viewer.viser.scene import MjlabViserScene
 
@@ -60,25 +41,15 @@ def live(teleop, name, serial, stack):
     scene.create_scene_gui(camera_distance=1.0, camera_azimuth=135.0, camera_elevation=30.0)
     status = server.gui.add_text("Quest 2", initial_value="Waiting for right controller", disabled=True)
     marker = server.scene.add_frame("/quest_target", axes_length=0.045, axes_radius=0.002)
-    stream = stack.enter_context(QuestStream(serial))
-    hint = "; index trigger closes the gripper" if teleop.robot.gripper else ""
-    print(f"Wear the headset. Right grip moves {name}{hint}.", flush=True)
-    control = Clutch(teleop.tip())
-    while True:
-        tick = time.monotonic()
-        frame, generation = stream.sample()
-        control.update(frame, generation, teleop.tip())
-        if teleop.step(control):
-            control = Clutch(teleop.tip())
+
+    def update(control, frame, human):
         marker.position = control.target
-        if frame is None:
-            status.value = "Waiting for tracking"
-        else:
-            status.value = "Moving" if frame.grip else "Tracking / grip released"
+        status.value = "Waiting for tracking" if frame is None else "Human" if human else "Released"
         scene.update(env.sim.data)
         if scene.needs_update:
             scene.refresh_visualization()
-        time.sleep(max(0.0, env.step_dt - (time.monotonic() - tick)))
+
+    return update
 
 
 def read(serial):
@@ -90,30 +61,46 @@ def read(serial):
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--robot", choices=("yam", "g1"), default="yam")
     parser.add_argument("--serial")
+    parser.add_argument("--record", type=Path, help="new LeRobotDataset directory")
+    parser.add_argument("--policy", help="LeRobot pretrained_model directory; the grip hands control to you")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--smoke", action="store_true")
     mode.add_argument("--reader", action="store_true")
     args = parser.parse_args()
     if not args.smoke and not args.serial:
         parser.error("--serial is required for live input")
+    if args.record and args.record.exists():
+        parser.error(f"{args.record} exists; choose a new directory")
     if args.reader:
         return read(args.serial)
 
     import torch
 
     from octeleop.envs import ROBOTS
+    from octeleop.session import Policy, Teleop, run
 
+    robot = ROBOTS[args.robot]
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
     with contextlib.ExitStack() as stack, torch.inference_mode():
-        teleop = Teleop(ROBOTS[args.robot], device)
+        # Cameras feed the dataset and the policy; plain teleop skips their render cost.
+        teleop = Teleop(robot, device, cameras=bool(args.record or args.policy))
         stack.callback(teleop.env.close)
         if args.smoke:
-            smoke(teleop)
-        else:
-            live(teleop, args.robot.upper(), args.serial, stack)
+            return smoke(teleop)
+        recorder = None
+        if args.record:
+            from octeleop.record import Recorder
+
+            recorder = Recorder(args.record, teleop, args.robot)
+            stack.callback(recorder.close)
+        policy = Policy(args.policy, device, robot, args.robot) if args.policy else None
+        on_step = viewer(teleop, args.robot.upper(), stack)
+        stream = stack.enter_context(QuestStream(args.serial))
+        print("Hold the right grip to drive. A saves the episode, B discards it.", flush=True)
+        run(teleop, stream, policy, recorder, on_step)
 
 
 if __name__ == "__main__":

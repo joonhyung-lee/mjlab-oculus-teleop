@@ -49,8 +49,11 @@ fi
 backend=cpu
 if command -v nvidia-smi >/dev/null && nvidia-smi -L 2>/dev/null | grep -q GPU; then backend=cu128; fi
 export UV_PROJECT_ENVIRONMENT="$PWD/.venv"
-uv sync --project "$src" --python 3.11 --frozen --no-dev --extra "$backend"
+# --inexact keeps lerobot, which mjlab's lockfile does not list.
+uv sync --project "$src" --python 3.11 --frozen --no-dev --extra "$backend" --inexact
 py="$PWD/.venv/bin/python"
+# ponytail: lerobot pins numpy<2.3, so each run re-syncs numpy and pip downgrades it again (seconds, cached).
+uv pip install --python "$py" --quiet "lerobot==0.4.4"
 
 if [[ "$mode" != --smoke ]]; then
   apk="$cache/teleop-debug.apk"

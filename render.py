@@ -8,7 +8,7 @@ from pathlib import Path
 import torch
 
 from octeleop.capture import INSET_SIZE, compose, look_at, mj_camera, save_gif, viser_capture
-from octeleop.envs import g1_env, reset, yam_env
+from octeleop.envs import ROBOTS, make_env, reset
 from octeleop.quest import Clutch, Frame
 
 DOCS = Path(__file__).resolve().parent / "docs"
@@ -16,8 +16,8 @@ DOCS = Path(__file__).resolve().parent / "docs"
 
 def render_yam():
     torch.manual_seed(7)
-    with closing(yam_env("cpu")) as env, torch.inference_mode():
-        env.reset(seed=7)
+    with closing(make_env(ROBOTS["yam"], "cpu")) as env, torch.inference_mode():
+        reset(env, seed=7)
         model, data = env.sim.mj_model, env.sim.data
         site = model.site("robot/grasp_site").id
         cube = model.body("cube/cube").id
@@ -83,8 +83,8 @@ def render_yam():
 
 
 def render_g1():
-    with closing(g1_env("cpu")) as env, torch.inference_mode():
-        reset(env)
+    with closing(make_env(ROBOTS["g1"], "cpu")) as env, torch.inference_mode():
+        reset(env, seed=7)
         model, data = env.sim.mj_model, env.sim.data
         palm = model.site("robot/right_palm").id
         start = data.site_xpos[0, palm].clone()

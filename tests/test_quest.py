@@ -1,3 +1,4 @@
+import contextlib
 import os
 import tempfile
 import time
@@ -15,6 +16,9 @@ class QuestTests(unittest.TestCase):
         self.assertEqual(parse_frame(PACKET), Frame((0.1, 0.2, -0.3), True, 0.75))
         self.assertIsNone(parse_frame(PACKET.replace("&R,", "&L,")))
         self.assertIsNone(parse_frame(PACKET.replace("0.2", "nan")))
+        frame = parse_frame(PACKET + ",A,B")
+        self.assertEqual((frame.a, frame.b), (True, True))
+        self.assertEqual((parse_frame(PACKET).a, parse_frame(PACKET).b), (False, False))
 
     def test_malformed_packet(self):
         for packet in (
@@ -40,22 +44,34 @@ class QuestTests(unittest.TestCase):
         clutch.update(Frame((9, 9, 9), True, 0), 3, tip)
         self.assertEqual(clutch.target, tip)
 
-    def test_stream_timeout(self):
-        # Drive the actual subprocess transport with one recorded-format packet.
+    @contextlib.contextmanager
+    def stream(self, *packets):
+        """QuestStream over a fake adb that prints the packets, then stays alive."""
         with tempfile.TemporaryDirectory() as folder:
             adb = Path(folder, "adb")
-            adb.write_text("#!/bin/sh\nprintf '%s\\n' '" + PACKET + "'\nexec sleep 10\n")
+            adb.write_text("#!/bin/sh\n" + "".join(f"printf '%s\\n' '{p}'\n" for p in packets) + "exec sleep 10\n")
             adb.chmod(0o755)
-            with (
-                patch.dict(os.environ, PATH=folder + os.pathsep + os.environ["PATH"]),
-                QuestStream("fixture") as stream,
-            ):
-                deadline = time.monotonic() + 2
-                while stream.sample()[0] is None and time.monotonic() < deadline:
-                    time.sleep(0.005)
-                self.assertEqual(stream.sample()[0], parse_frame(PACKET))
-                time.sleep(0.4)
-                self.assertIsNone(stream.sample()[0])
+            with patch.dict(os.environ, PATH=folder + os.pathsep + os.environ["PATH"]), QuestStream("fixture") as s:
+                yield s
+
+    def test_stream_timeout(self):
+        # Drive the actual subprocess transport with one recorded-format packet.
+        with self.stream(PACKET) as stream:
+            deadline = time.monotonic() + 2
+            while stream.sample()[0] is None and time.monotonic() < deadline:
+                time.sleep(0.005)
+            self.assertEqual(stream.sample()[0], parse_frame(PACKET))
+            time.sleep(0.4)
+            self.assertIsNone(stream.sample()[0])
+
+    def test_stream_holds_button_tap(self):
+        # The A packet is overwritten by a later packet before the first sample; it must still be reported once.
+        with self.stream(PACKET + ",A", PACKET) as stream:
+            deadline = time.monotonic() + 2
+            while (frame := stream.sample()[0]) is None and time.monotonic() < deadline:
+                time.sleep(0.005)
+            self.assertTrue(frame.a)
+            self.assertFalse(stream.sample()[0].a)
 
 
 if __name__ == "__main__":

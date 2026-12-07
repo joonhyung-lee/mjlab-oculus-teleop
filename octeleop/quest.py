@@ -4,7 +4,7 @@ import math
 import subprocess
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 TRACKING_TIMEOUT = 0.35
 GRIPPER_OPENING = 0.037
@@ -15,6 +15,8 @@ class Frame:
     xyz: tuple[float, float, float]
     grip: bool
     trigger: float
+    a: bool = False  # save episode
+    b: bool = False  # discard episode
 
 
 def parse_frame(line):
@@ -44,6 +46,8 @@ def parse_frame(line):
             (matrix[3], matrix[7], matrix[11]),
             "RG" in buttons,
             min(1.0, max(0.0, trigger)),
+            "A" in buttons,
+            "B" in buttons,
         )
     return None
 
@@ -55,6 +59,7 @@ class QuestStream:
         self.latest = None
         self.updated = 0.0
         self.generation = 0
+        self.pressed = {"a": False, "b": False}
 
     def __enter__(self):
         self.proc = subprocess.Popen(
@@ -78,13 +83,19 @@ class QuestStream:
                 if self.latest is None or frame is None or not frame.grip or now - self.updated > TRACKING_TIMEOUT:
                     self.generation += 1
                 self.latest, self.updated = frame, now
+                # A tap can be shorter than a slow sim step; hold it until sample() reports it.
+                if frame is not None:
+                    self.pressed = {"a": self.pressed["a"] or frame.a, "b": self.pressed["b"] or frame.b}
 
     def sample(self):
         if self.proc.poll() is not None:
             raise RuntimeError("ADB stream ended. Reconnect the headset and rerun setup.sh.")
         with self.lock:
             fresh = time.monotonic() - self.updated <= TRACKING_TIMEOUT
-            return self.latest if fresh else None, self.generation
+            frame = self.latest if fresh else None
+            if frame is not None:
+                frame, self.pressed = replace(frame, **self.pressed), {"a": False, "b": False}
+            return frame, self.generation
 
     def __exit__(self, *_):
         self.proc.terminate()

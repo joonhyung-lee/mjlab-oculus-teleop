@@ -49,7 +49,36 @@ Run `bash setup.sh --reader` to print controller input only. With several USB de
 .venv/bin/python teleop.py --serial <serial> --reader      # controller input only
 ```
 
-### Render the previews
+## Record demonstrations
+
+`--record DIR` writes a [LeRobotDataset v3.0](https://huggingface.co/docs/lerobot/lerobot-dataset-v3) at 50 Hz. Press **A** to save the episode or **B** to discard it; both reset the scene. An env timeout or **Ctrl+C** discards the unsaved episode.
+
+```bash
+.venv/bin/python teleop.py --robot yam --serial <serial> --record data/yam-lift
+```
+
+| Key | Shape (YAM / G1) | Contents |
+|---|---|---|
+| `observation.state` | 8 / 29 | joint positions |
+| `observation.ee_pos` | 3 | measured `grasp_site` / `right_palm` position |
+| `observation.images.wrist` | 240×320×3 video | D405 wrist camera / head camera |
+| `observation.images.external` | 240×320×3 video | fixed world camera |
+| `action` | 4 / 3 | commanded target $p^\star$ (+ gripper opening for YAM) |
+| `action.joint` | 8 / 29 | joint position targets after IK |
+| `complementary_info.is_intervention` | 1 | 1 while the grip is held |
+
+Each frame pairs the observation before a control step with the action applied in it. Train with LeRobot as usual, for example `lerobot-train --dataset.repo_id=local/yam-lift --dataset.root=data/yam-lift --policy.type=act`.
+
+### Human-gated DAgger
+
+`--policy` runs a LeRobot checkpoint while the grip is released. Holding the grip takes over through the clutch from wherever the policy left the hand; releasing it hands control back and flushes the policy's queued action chunk. The intervention flag marks the human frames, as in HG-DAgger [(Kelly et al., 2019)](https://arxiv.org/abs/1810.02890).
+
+```bash
+.venv/bin/python teleop.py --robot yam --serial <serial> \
+  --policy outputs/train/act/checkpoints/last/pretrained_model --record data/yam-dagger
+```
+
+## Render the previews
 
 `render.py` replays scripted controller input, captures mjlab Viser in headless Chromium, and writes 960 × 540 GIFs to `docs/`.
 

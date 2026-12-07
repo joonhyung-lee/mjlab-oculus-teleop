@@ -29,14 +29,12 @@ def ik_action(frame, actuators, damping):
     )
 
 
-def yam_env(device):
+def yam_cfg():
     """Stock YAM cube lift. Actions: grasp_site xyz, left finger position."""
-    from mjlab.envs import ManagerBasedRlEnv
     from mjlab.envs.mdp.actions import JointPositionActionCfg
     from mjlab.tasks.manipulation.config.yam.env_cfgs import yam_lift_cube_env_cfg
 
     cfg = yam_lift_cube_env_cfg(play=True)
-    cfg.scene.num_envs = 1
     # The lift command also respawns the cube. Keep it in place until reset.
     cfg.commands["lift_height"].resampling_time_range = (cfg.episode_length_s,) * 2
     robot = cfg.scene.entities["robot"]
@@ -48,13 +46,13 @@ def yam_env(device):
             entity_name="robot", actuator_names=("left_finger",), use_default_offset=False, scale=1.0
         ),
     }
-    return ManagerBasedRlEnv(cfg, device=device)
+    return cfg
 
 
-def g1_env(device):
+def g1_cfg():
     """Fixed-base G1 with a head camera "ego". Action: right_palm xyz."""
     from mjlab.asset_zoo.robots import get_g1_robot_cfg
-    from mjlab.envs import ManagerBasedRlEnv, ManagerBasedRlEnvCfg
+    from mjlab.envs import ManagerBasedRlEnvCfg
     from mjlab.scene import SceneCfg
     from mjlab.terrains import TerrainEntityCfg
 
@@ -77,25 +75,75 @@ def g1_env(device):
         actions={"palm": ik_action("right_palm", "right_(shoulder|elbow|wrist).*", damping=0.035)},
     )
     cfg.sim.mujoco.timestep = 0.005
-    return ManagerBasedRlEnv(cfg, device=device)
+    return cfg
+
+
+def look_at_quat(eye, target):
+    """MuJoCo camera quaternion (wxyz) at eye looking at target; cameras look along -z with +y up."""
+    import mujoco
+    import numpy as np
+
+    forward = np.subtract(target, eye) / np.linalg.norm(np.subtract(target, eye))
+    right = np.cross(forward, (0, 0, 1))
+    right /= np.linalg.norm(right)
+    quat = np.zeros(4)
+    mujoco.mju_mat2Quat(quat, np.column_stack((right, np.cross(right, forward), -forward)).ravel())
+    return tuple(quat)
 
 
 @dataclass(frozen=True)
 class Robot:
-    """A Quest-teleoperable robot: env factory, IK site, and whether action[3] is the gripper."""
+    """A Quest-teleoperable robot: env config, IK site, gripper flag, and recorded cameras."""
 
-    make: Callable
+    cfg: Callable
     site: str
     gripper: bool
+    task: str
+    wrist_camera: str
+    external_view: tuple  # (eye, target) of a fixed world camera
 
 
 ROBOTS = {
-    "yam": Robot(yam_env, "grasp_site", gripper=True),
-    "g1": Robot(g1_env, "right_palm", gripper=False),
+    "yam": Robot(
+        cfg=yam_cfg,
+        site="grasp_site",
+        gripper=True,
+        task="Lift the cube.",
+        wrist_camera="robot/camera_d405",
+        external_view=((0.73, -0.50, 0.49), (0.15, 0.03, 0.20)),
+    ),
+    "g1": Robot(
+        cfg=g1_cfg,
+        site="right_palm",
+        gripper=False,
+        task="Reach with the right palm.",
+        wrist_camera="robot/ego",
+        external_view=((1.72, -0.78, 1.13), (0.10, 0.0, 0.68)),
+    ),
 }
+IMAGE_SIZE = (240, 320)  # (height, width) of recorded camera frames
 
 
-def reset(env, seed=7):
+def make_env(robot, device, cameras=False):
+    """Build the env; cameras=True adds "wrist" and "external" RGB sensors for recording."""
+    from mjlab.envs import ManagerBasedRlEnv
+    from mjlab.sensor import CameraSensorCfg
+
+    cfg = robot.cfg()
+    cfg.scene.num_envs = 1
+    if cameras:
+        height, width = IMAGE_SIZE
+        eye, target = robot.external_view
+        cfg.scene.sensors = (cfg.scene.sensors or ()) + (
+            CameraSensorCfg(name="wrist", camera_name=robot.wrist_camera, height=height, width=width),
+            CameraSensorCfg(
+                name="external", pos=eye, quat=look_at_quat(eye, target), fovy=45, height=height, width=width
+            ),
+        )
+    return ManagerBasedRlEnv(cfg, device=device)
+
+
+def reset(env, seed=None):
     """Reset and hold every actuator without an action at its default pose."""
     env.reset(seed=seed)
     entity = env.scene["robot"]
