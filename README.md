@@ -35,22 +35,34 @@ uv pip install --python .venv/bin/python playwright
 .venv/bin/python render_g1.py
 ```
 
-## YAM control
+## Control
 
-While the side grip is held, the robot's grasp-site target is the position at grip press, $p_0$, plus the mapped controller displacement. The index trigger $u$ commands the finger joint.
+Both demos use **position-only differential IK**. The side grip anchors the measured end-effector position. While held, right Touch displacement sets a relative XYZ target.
 
-$$
-p^* = p_0 + (-\Delta z_h,\,-\Delta x_h,\,\Delta y_h), \qquad
-q^*_{\mathrm{finger}} = 0.037(1-u)\,\mathrm{m}, \quad u \in [0,1].
-$$
+```math
+p_{target} = p_0 + (-\Delta z_h, -\Delta x_h, \Delta y_h)
+```
 
-mjlab uses position-only **differential IK**. With grasp-site position $p(q)$ and Jacobian $J_p$, the core damped least-squares update is
+mjlab solves a damped least-squares step using the translational Jacobian, adds soft joint-limit regularization, and caps the joint step. Position actuators follow the resulting joint targets and MuJoCo advances the forward dynamics.
 
-$$
-(J_p^{\mathsf T}J_p + \lambda^2 I)\,\Delta q = J_p^{\mathsf T}(p^*-p(q)),
-\qquad q_{\mathrm{cmd}} = q + \operatorname{clip}(\Delta q,-0.12,0.12).
-$$
+```math
+(J^T J + \lambda^2 I) \Delta q = J^T (p_{target} - p(q))
+```
 
-The solver uses $\lambda=0.05$ and adds a soft joint-limit penalty. Joint-position actuators follow $q_{\mathrm{cmd}}$, and MuJoCo advances the forward dynamics with arm gravity compensation. Inverse dynamics would solve for joint torques.
+### YAM gripper
+
+Live Quest input and the scripted cube lift target the gripper's `grasp_site`. The index trigger `u` ranges from 0 to 1 and scales the open slide position `s_open` to set the left finger target. A mechanical coupling drives the other finger.
+
+```math
+q_{finger} = s_{open}(1-u)
+```
+
+<!-- YAM tuning: s_open = 0.037 m (quest.py). IK damping = 0.05, max joint step = 0.12 rad, joint-limit weight = 0.1 (teleop.py). -->
+
+### G1 right hand
+
+The fixed-base preview replays scripted controller motion to move `right_palm` through the right shoulder, elbow, and wrist joints. The stock palm and fingers move rigidly with the wrist.
+
+<!-- G1 tuning: IK damping = 0.035, max joint step = 0.12 rad, joint-limit weight = 0.1 (render_g1.py). -->
 
 [mjlab](https://github.com/mujocolab/mjlab) · [RAIL Oculus Reader](https://github.com/rail-berkeley/oculus_reader)
