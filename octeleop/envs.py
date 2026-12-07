@@ -102,6 +102,7 @@ class Robot:
     wrist_camera: str
     external_view: tuple  # (eye, target) of a fixed world camera
     pads: dict = field(default_factory=dict)  # {side: body} that get a tactile skin
+    fingers: dict = field(default_factory=dict)  # {side: finger link} whose contact with the cube is sensed
 
 
 ROBOTS = {
@@ -113,6 +114,7 @@ ROBOTS = {
         wrist_camera="robot/camera_d405",
         external_view=((0.73, -0.50, 0.49), (0.15, 0.03, 0.20)),
         pads={"left": "lf_down", "right": "rf_down"},
+        fingers={"left": "link_left_finger", "right": "link_right_finger"},
     ),
     "g1": Robot(
         cfg=g1_cfg,
@@ -129,7 +131,7 @@ IMAGE_SIZE = (240, 320)  # (height, width) of recorded camera frames
 def make_env(robot, device, cameras=False):
     """Build the env; cameras=True adds "wrist" and "external" RGB sensors for recording."""
     from mjlab.envs import ManagerBasedRlEnv
-    from mjlab.sensor import CameraSensorCfg
+    from mjlab.sensor import CameraSensorCfg, ContactMatch, ContactSensorCfg
 
     from octeleop.tactile import add_skin
 
@@ -139,6 +141,16 @@ def make_env(robot, device, cameras=False):
         entity = cfg.scene.entities["robot"]
         make_spec = entity.spec_fn
         entity.spec_fn = lambda: add_skin(make_spec(), robot.pads.values())
+    cfg.scene.sensors = (cfg.scene.sensors or ()) + tuple(
+        ContactSensorCfg(
+            name=f"{side}_contact",
+            primary=ContactMatch(mode="subtree", pattern=link, entity="robot"),
+            secondary=ContactMatch(mode="body", pattern="cube", entity="cube"),
+            fields=("found", "force"),
+            reduce="netforce",
+        )
+        for side, link in robot.fingers.items()
+    )
     if cameras:
         height, width = IMAGE_SIZE
         eye, target = robot.external_view

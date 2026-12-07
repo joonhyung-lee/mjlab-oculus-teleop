@@ -8,23 +8,8 @@ from pathlib import Path
 
 import numpy as np
 
+from octeleop.audit import ScriptedStream
 from octeleop.quest import Frame
-
-
-class ScriptedStream:
-    """Stands in for QuestStream: one scripted frame per sample(); a new generation on every grip press."""
-
-    def __init__(self, frames):
-        self.frames, self.index, self.generation, self.held = frames, 0, 0, False
-
-    def sample(self):
-        frame = self.frames[self.index]
-        self.index += 1
-        grip = frame is not None and frame.grip
-        if grip and not self.held:
-            self.generation += 1
-        self.held = grip
-        return frame, self.generation
 
 
 def grip(z, **buttons):
@@ -99,6 +84,11 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(ds.meta.video_keys, ["observation.images.wrist", "observation.images.external"])
         lengths = [ds.meta.episodes[i]["length"] for i in range(2)]
         self.assertEqual(lengths, [21, 15])
+        companions = sorted((root / "meta" / "replay").glob("episode_*.npz"))
+        self.assertEqual([p.name for p in companions], ["episode_000000.npz", "episode_000001.npz"])
+        with np.load(companions[1]) as replay:  # the discarded episode must not leak into the saved one
+            self.assertEqual(replay["trace.ee_pos"].shape, (15 + 1, 3))
+            np.testing.assert_allclose(replay["trace.ee_pos"][0], ds[21]["observation.ee_pos"].numpy(), atol=1e-6)
 
         rows = [ds[i] for i in range(len(ds))]
         flags = [float(r["complementary_info.is_intervention"]) for r in rows]

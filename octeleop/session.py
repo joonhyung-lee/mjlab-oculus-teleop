@@ -5,6 +5,8 @@ import time
 
 from octeleop.quest import Clutch
 
+STATE = ("qpos", "qvel", "qacc_warmstart", "ctrl")
+
 
 class Teleop:
     """The env plus the observation and action paths shared by smoke, live, and recorded sessions."""
@@ -25,6 +27,7 @@ class Teleop:
             from octeleop.tactile import Skin
 
             self.skin = Skin(self.env, robot.pads)
+        self.start = self.snapshot()
 
     def tip(self):
         return self.env.sim.data.site_xpos[0, self.site].tolist()
@@ -33,6 +36,37 @@ class Teleop:
         from octeleop.envs import reset
 
         reset(self.env)
+        self.start = self.snapshot()
+
+    def snapshot(self):
+        """Everything replay needs to rebuild this instant: MuJoCo state plus the startup-randomized friction."""
+        sim = self.env.sim
+        out = {key: getattr(sim.data, key)[0].cpu().numpy().copy() for key in STATE}
+        out["geom_friction"] = sim.model.geom_friction[0].cpu().numpy().copy()
+        return out
+
+    def restore(self, snapshot):
+        sim = self.env.sim
+        for key in STATE:
+            getattr(sim.data, key)[0] = getattr(sim.data, key).new_tensor(snapshot[key])
+        sim.model.geom_friction[0] = sim.model.geom_friction.new_tensor(snapshot["geom_friction"])
+        sim.forward()
+
+    def probe(self):
+        """Achieved state for the replay audit: tip, left-finger opening, finger-cube contact, cube position, qpos."""
+        import numpy as np
+
+        sim = self.env.sim
+        out = {"ee_pos": np.asarray(self.tip()), "qpos": sim.data.qpos[0].cpu().numpy().copy()}
+        if self.robot.gripper:
+            out["gripper"] = self.entity.data.joint_pos[0, self.entity.joint_names.index("left_finger")].item()
+        for side in self.robot.fingers:
+            contact = self.env.scene[f"{side}_contact"].data
+            out[f"contact.{side}"] = float(contact.found[0, 0] > 0)
+            out[f"force.{side}"] = contact.force[0, 0].norm().item()
+        if "cube" in self.env.scene.entities:
+            out["cube_pos"] = self.env.scene["cube"].data.root_link_pos_w[0].cpu().numpy().copy()
+        return out
 
     def human_action(self, control):
         return [*control.target, control.opening] if self.robot.gripper else list(control.target)
@@ -111,10 +145,11 @@ def run(teleop, stream, policy=None, recorder=None, on_step=None, steps=None, re
         human_before = human
 
         obs = teleop.observe()
+        state = teleop.probe() if recorder else None
         action = policy(obs) if policy and not human else teleop.human_action(control)
         ended = teleop.step(action)
         if recorder:
-            recorder.add(obs, action, human, teleop.joint_target())
+            recorder.add(obs, action, human, teleop.joint_target(), state)
 
         # Edge-trigger A/B so one press is one episode boundary.
         button = frame is not None and (frame.a or frame.b)
