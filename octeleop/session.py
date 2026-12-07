@@ -20,6 +20,11 @@ class Teleop:
         self.entity = self.env.scene["robot"]
         self.site = self.env.sim.mj_model.site(f"robot/{robot.site}").id
         self.action = torch.zeros((1, 4 if robot.gripper else 3), device=device)
+        self.skin = None
+        if robot.pads:
+            from octeleop.tactile import Skin
+
+            self.skin = Skin(self.env, robot.pads)
 
     def tip(self):
         return self.env.sim.data.site_xpos[0, self.site].tolist()
@@ -40,6 +45,9 @@ class Teleop:
             "observation.state": self.entity.data.joint_pos[0].cpu().numpy().astype(np.float32),
             "observation.ee_pos": np.asarray(self.tip(), dtype=np.float32),
         }
+        if self.skin:
+            for side, depth in self.skin.maps().items():
+                obs[f"observation.tactile.{side}"] = depth
         if self.cameras:
             for name in ("wrist", "external"):
                 obs[f"observation.images.{name}"] = self.env.scene[name].data.rgb[0].cpu().numpy()

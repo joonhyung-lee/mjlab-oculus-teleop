@@ -3,10 +3,12 @@
 import numpy as np
 
 from octeleop.envs import IMAGE_SIZE
+from octeleop.tactile import COLS, ROWS
 
 
 def features(teleop):
-    """Feature schema: joint state, end-effector position, Cartesian and joint actions, intervention flag, cameras."""
+    """Feature schema: joint state, end-effector position, tactile pads, Cartesian and joint actions, intervention flag,
+    cameras."""
     joints = list(teleop.entity.joint_names)
     xyz = ["x", "y", "z"]
     action = [*xyz, "gripper"] if teleop.robot.gripper else xyz
@@ -17,6 +19,8 @@ def features(teleop):
         "action.joint": {"dtype": "float32", "shape": (len(joints),), "names": joints},
         "complementary_info.is_intervention": {"dtype": "float32", "shape": (1,), "names": None},
     }
+    for side in teleop.robot.pads:
+        out[f"observation.tactile.{side}"] = {"dtype": "float32", "shape": (ROWS, COLS), "names": ["rows", "cols"]}
     if teleop.cameras:
         for name in ("wrist", "external"):
             out[f"observation.images.{name}"] = {

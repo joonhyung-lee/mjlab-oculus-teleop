@@ -107,6 +107,8 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(rows[0]["observation.state"].shape, (8,))
         self.assertEqual(rows[0]["action"].shape, (4,))
         self.assertEqual(rows[0]["action.joint"].shape, (8,))
+        self.assertEqual(rows[0]["observation.tactile.left"].shape, (24, 6))
+        self.assertEqual(rows[0]["observation.tactile.right"].shape, (24, 6))
         for key in ds.meta.video_keys:
             image = rows[0][key]
             self.assertEqual(tuple(image.shape), (3, 240, 320))
@@ -148,6 +150,7 @@ class RecordTests(unittest.TestCase):
         # The human takes over where the policy left the palm, not where the clutch last latched.
         np.testing.assert_allclose(sent[10], rows[10]["observation.ee_pos"].numpy(), atol=1e-5)
         self.assertEqual(rows[0]["action"].shape, (3,))
+        self.assertNotIn("observation.tactile.left", rows[0])  # G1's stock hand has no skin
 
 
 if __name__ == "__main__":

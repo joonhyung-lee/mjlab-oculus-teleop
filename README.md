@@ -61,6 +61,7 @@ Run `bash setup.sh --reader` to print controller input only. With several USB de
 |---|---|---|
 | `observation.state` | 8 / 29 | joint positions |
 | `observation.ee_pos` | 3 | measured `grasp_site` / `right_palm` position |
+| `observation.tactile.left`, `.right` | 24×6 / – | gel compression per taxel (mm), YAM only |
 | `observation.images.wrist` | 240×320×3 video | D405 wrist camera / head camera |
 | `observation.images.external` | 240×320×3 video | fixed world camera |
 | `action` | 4 / 3 | commanded target $p^\star$ (+ gripper opening for YAM) |
@@ -77,6 +78,12 @@ Each frame pairs the observation before a control step with the action applied i
 .venv/bin/python teleop.py --robot yam --serial <serial> \
   --policy outputs/train/act/checkpoints/last/pretrained_model --record data/yam-dagger
 ```
+
+## Tactile skin
+
+Each YAM finger pad carries a 24 × 6 taxel grid using MuJoCo's native `tactile` sensor. The taxels sit on a virtual 1.5 mm gel layer over the rigid pad, and each one reports how far that gel is pressed in (mm). The viewer's **Tactile** folder shows both pads as heatmaps with a rolling grip-force plot, and the taxels appear as colored points on the fingertips. Recording adds `observation.tactile.left` and `observation.tactile.right`, each 24 × 6 float32.
+
+The gel layer exists because a rigid box-on-box contact patch is smaller than the taxel spacing, so taxels on the bare face rarely land inside it. G1's stock hand has no skin.
 
 ## Render the previews
 

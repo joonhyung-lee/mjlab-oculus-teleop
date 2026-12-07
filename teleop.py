@@ -41,6 +41,7 @@ def viewer(teleop, name, stack):
     scene.create_scene_gui(camera_distance=1.0, camera_azimuth=135.0, camera_elevation=30.0)
     status = server.gui.add_text("Quest 2", initial_value="Waiting for right controller", disabled=True)
     marker = server.scene.add_frame("/quest_target", axes_length=0.045, axes_radius=0.002)
+    touch = tactile_panel(server, teleop.skin) if teleop.skin else None
 
     def update(control, frame, human):
         marker.position = control.target
@@ -48,6 +49,53 @@ def viewer(teleop, name, stack):
         scene.update(env.sim.data)
         if scene.needs_update:
             scene.refresh_visualization()
+        if touch:
+            touch()
+
+    return update
+
+
+def tactile_panel(server, skin, seconds=10.0, fps=50):
+    """Taxels as colored points on each pad, per-pad heatmaps, and a rolling grip-force (total compression) plot."""
+    import numpy as np
+    from viser import uplot
+
+    from octeleop.tactile import colorize
+
+    clouds = {
+        side: server.scene.add_point_cloud(
+            f"/tactile/{side}", points=pts, colors=colorize(np.zeros(len(pts))), point_size=0.0018
+        )
+        for side, pts in skin.points().items()
+    }
+    with server.gui.add_folder("Tactile"):
+        images = {side: server.gui.add_image(np.zeros((1, 1, 3), np.uint8), label=f"{side} pad") for side in clouds}
+        n = int(seconds * fps)
+        history = np.zeros((1 + len(clouds), n))
+        history[0] = np.linspace(-seconds, 0, n)
+        plot = server.gui.add_uplot(
+            data=tuple(history),
+            series=(
+                uplot.Series(label="t (s)"),
+                *(uplot.Series(label=side, stroke=c, width=2) for side, c in zip(clouds, ("#5aa9e6", "#e6a15a"))),
+            ),
+            title="Grip (total gel compression, mm)",
+            aspect=2.0,
+        )
+    step = 0
+
+    def update():
+        nonlocal step
+        maps, points = skin.maps(), skin.points()
+        history[1:, :-1] = history[1:, 1:]
+        for row, (side, depth) in enumerate(maps.items(), start=1):
+            history[row, -1] = depth.sum()
+            clouds[side].points, clouds[side].colors = points[side], colorize(depth.ravel())
+        step += 1
+        if step % 5 == 0:  # GUI widgets at 10 Hz; the 3D points follow every step
+            plot.data = tuple(history)
+            for side, depth in maps.items():
+                images[side].image = np.kron(colorize(depth[::-1]), np.ones((8, 8, 1), np.uint8))  # fingertip up
 
     return update
 

@@ -1,7 +1,7 @@
 """mjlab environments. mjlab imports stay inside functions so the Quest reader starts without it."""
 
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 
 def gravity_compensate(spec):
@@ -101,6 +101,7 @@ class Robot:
     task: str
     wrist_camera: str
     external_view: tuple  # (eye, target) of a fixed world camera
+    pads: dict = field(default_factory=dict)  # {side: body} that get a tactile skin
 
 
 ROBOTS = {
@@ -111,6 +112,7 @@ ROBOTS = {
         task="Lift the cube.",
         wrist_camera="robot/camera_d405",
         external_view=((0.73, -0.50, 0.49), (0.15, 0.03, 0.20)),
+        pads={"left": "lf_down", "right": "rf_down"},
     ),
     "g1": Robot(
         cfg=g1_cfg,
@@ -129,8 +131,14 @@ def make_env(robot, device, cameras=False):
     from mjlab.envs import ManagerBasedRlEnv
     from mjlab.sensor import CameraSensorCfg
 
+    from octeleop.tactile import add_skin
+
     cfg = robot.cfg()
     cfg.scene.num_envs = 1
+    if robot.pads:
+        entity = cfg.scene.entities["robot"]
+        make_spec = entity.spec_fn
+        entity.spec_fn = lambda: add_skin(make_spec(), robot.pads.values())
     if cameras:
         height, width = IMAGE_SIZE
         eye, target = robot.external_view
