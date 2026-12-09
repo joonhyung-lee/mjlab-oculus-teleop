@@ -1,0 +1,173 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ALOHA cube stacking</title>
+<style>
+body{font:21px/1.6 system-ui,sans-serif;margin:5vw;max-width:36em;color:#f3f2e9;background:#152831}
+button{font:inherit;padding:.6em 1em;margin:.4em .4em .4em 0;border-radius:.5em;border:0;background:#a9e7c7}
+button:disabled{opacity:.4} img{display:block;width:min(100%,600px);border-radius:.5em} #status{color:#ace7cd}
+</style>
+<h1>ALOHA cube stacking</h1>
+<p>Hold a controller’s side grip to move its arm. Use the index trigger to close the gripper and stack the cubes in the marked area.</p>
+<p>Press <strong>left X or Y</strong> to reset. Press <strong>right A</strong> to start or stop an MP4 recording on your Mac.</p>
+<button id="ar" disabled>Start AR</button><button id="vr" disabled>Start VR</button>
+<p id="status" role="status">Connecting…</p><img id="preview" alt="ALOHA tabletop and cubes" hidden>
+<script>
+const message = document.querySelector('#status');
+const token = '__TOKEN__';
+const modes = {'immersive-ar':document.querySelector('#ar'),'immersive-vr':document.querySelector('#vr')};
+let supported = [], active = false;
+function buttons() {
+  for (const [mode, button] of Object.entries(modes)) button.disabled = active || !supported.includes(mode);
+}
+async function exchange(record, signal) {
+  const result = await fetch('/step',{method:'POST',headers:{'Content-Type':'application/json','X-Session':token},
+    signal,body:JSON.stringify(record)});
+  if (!result.ok) throw Error('HTTP '+result.status);
+  return result.status === 204 ? null : await result.blob();
+}
+function panel(gl) {
+  function shader(type, source) {
+    const item = gl.createShader(type);
+    gl.shaderSource(item,source); gl.compileShader(item);
+    if (!gl.getShaderParameter(item,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(item));
+    return item;
+  }
+  const program=gl.createProgram();
+  gl.attachShader(program,shader(gl.VERTEX_SHADER,`
+    attribute vec2 xy; varying vec2 uv; uniform mat4 projection, view, anchor;
+    void main(){ uv=vec2((1.0+xy.x)*0.5,(1.0-xy.y)*0.5);
+    gl_Position=projection*view*anchor*vec4(xy.x*0.90,xy.y*0.675,-1.40,1.0); }`));
+  gl.attachShader(program,shader(gl.FRAGMENT_SHADER,`
+    precision mediump float; varying vec2 uv; uniform sampler2D camera;
+    void main(){gl_FragColor=texture2D(camera,uv);}`));
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+  gl.useProgram(program);
+  const pos=gl.getAttribLocation(program,'xy');
+  const uniforms=['projection','view','anchor'].map(key=>gl.getUniformLocation(program,key));
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(pos); gl.vertexAttribPointer(pos,2,gl.FLOAT,false,0,0);
+  const tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,tex);
+  for (const pname of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D,pname,gl.LINEAR);
+  for (const pname of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D,pname,gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([50,80,90,255]));
+  return {
+    upload(bitmap){gl.bindTexture(gl.TEXTURE_2D,tex);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,bitmap);},
+    draw(view,rect,anchor){
+      gl.viewport(rect.x,rect.y,rect.width,rect.height);
+      gl.uniformMatrix4fv(uniforms[0],false,view.projectionMatrix);
+      gl.uniformMatrix4fv(uniforms[1],false,view.transform.inverse.matrix);
+      gl.uniformMatrix4fv(uniforms[2],false,anchor);
+      gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+    }
+  };
+}
+async function start(mode) {
+  active=true; buttons();
+  let session, ended=false, notice='Session ended.';
+  try {
+    session=await navigator.xr.requestSession(mode,{optionalFeatures:['local-floor']});
+    session.addEventListener('end',()=>{
+      ended=true; active=false; buttons(); message.textContent=notice;
+    },{once:true});
+    const gl=document.createElement('canvas').getContext('webgl',{alpha:true,xrCompatible:true});
+    if (!gl) throw Error('WebGL is unavailable.');
+    await gl.makeXRCompatible();
+    const layer=new XRWebGLLayer(session,gl);
+    session.updateRenderState({baseLayer:layer});
+    const space=await session.requestReferenceSpace('local-floor').catch(()=>session.requestReferenceSpace('local'));
+    const display=panel(gl);
+    let busy=false, last=-Infinity, anchor=null, pending=null, errors=0;
+    const sides=['left','right'];
+    const tracking=sides.map(()=>({source:null,grip:false,clutch:crypto.randomUUID()}));
+    const commands=[];
+    let previousButtons=[false,false,false];
+    let heading=[1,0];
+    space.addEventListener('reset',()=>{
+      anchor=null;
+      for (const hand of tracking) hand.grip=false;
+    });
+    session.addEventListener('end',()=>{if(pending)pending.close();},{once:true});
+    async function send(record) {
+      busy=true;
+      const abort=new AbortController(), timer=setTimeout(()=>abort.abort(),4000);
+      try {
+        const blob=await exchange(record,abort.signal);
+        if(record.command) commands.shift();
+        if(blob && !ended) {
+          const image=await createImageBitmap(blob);
+          if(ended) image.close();
+          else { if(pending)pending.close(); pending=image; }
+        }
+        errors=0;
+      } catch(e) {
+        if(!ended && ++errors>=3){notice='Lost the connection to your Mac. Check the terminal.';await session.end();}
+      } finally { clearTimeout(timer); busy=false; }
+    }
+    function sample(frame, source, hand) {
+      const pose=source && frame.getPose(source.gripSpace,space);
+      if(!pose || pose.emulatedPosition){
+        hand.grip=false;
+        hand.source=null;
+        return null;
+      }
+      const p=pose.transform.position, b=source.gamepad.buttons;
+      const grip=!!b[1]?.pressed;
+      if(grip && (!hand.grip || hand.source!==source)) hand.clutch=crypto.randomUUID();
+      hand.grip=grip;
+      hand.source=source;
+      const [cos,sin]=heading;
+      return {xyz:[cos*p.x+sin*p.z,p.y,-sin*p.x+cos*p.z],
+              grip,trigger:b[0]?.value ?? 0,clutch:hand.clutch};
+    }
+    function tick(t,frame) {
+      session.requestAnimationFrame(tick);
+      const pose=frame.getViewerPose(space);
+      if(pose && !anchor){
+        anchor=new Float32Array(pose.transform.matrix);
+        const norm=Math.hypot(anchor[0],anchor[2]);
+        heading=norm>0.01 ? [anchor[0]/norm,anchor[2]/norm] : [1,0];
+      }
+      const sources=session.visibilityState==='visible' ? Array.from(session.inputSources) : [];
+      const controllers=sides.map(side=>sources.find(s=>s.handedness===side && !s.hand && s.gripSpace && s.gamepad));
+      const hands=controllers.map((source,index)=>sample(frame,source,tracking[index]));
+      const [left,right]=controllers.map(source=>source?.gamepad.buttons ?? []);
+      const buttons=[!!left[4]?.pressed,!!left[5]?.pressed,!!right[4]?.pressed];
+      const pressed=buttons.map((value,index)=>value && !previousButtons[index]);
+      previousButtons=buttons;
+      if(pressed[0] || pressed[1]) commands.push({kind:'reset',id:crypto.randomUUID()});
+      if(pressed[2]) commands.push({kind:'record',id:crypto.randomUUID()});
+      if(!busy && t-last>=55){
+        last=t;
+        void send({hands,command:commands[0] ?? null});
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);
+      gl.clearColor(.04,.06,.08,mode==='immersive-ar'?0:1); gl.clear(gl.COLOR_BUFFER_BIT);
+      if(!pose)return;
+      if(pending){display.upload(pending);pending.close();pending=null;}
+      for(const view of pose.views)display.draw(view,layer.getViewport(view),anchor);
+    }
+    session.requestAnimationFrame(tick);
+  } catch(e) {
+    notice='Could not start. '+e.message+' Try the other mode.';
+    if(session&&!ended)await session.end().catch(()=>{});
+    message.textContent=notice; active=false;buttons();
+  }
+}
+async function init(){
+  for(const [mode,b] of Object.entries(modes)){
+    if(navigator.xr && await navigator.xr.isSessionSupported(mode).catch(()=>false))supported.push(mode);
+    b.onclick=()=>start(mode);
+  }
+  buttons();
+  message.textContent=supported.length?'Choose a mode.':'Open this page in Quest Browser.';
+  // Preview once so the user can check that physics and rendering have started.
+  const r=await fetch('/preview',{headers:{'X-Session':token}});
+  if(r.status===200){
+    const img=document.querySelector('#preview');
+    img.src=URL.createObjectURL(await r.blob()); img.hidden=false;
+  }
+}
+init().catch(e=>{message.textContent=e.message;});
+</script></html>

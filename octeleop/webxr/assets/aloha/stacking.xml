@@ -1,0 +1,57 @@
+<mujoco model="ALOHA tabletop stacking">
+  <include file="aloha_pbr.xml"/>
+  <include file="../ocbench/cube_outer.xml"/>
+  <option timestep="0.002" integrator="implicitfast"/>
+  <statistic center="0 0.05 0.2" extent="1.35"/>
+  <visual>
+    <global offwidth="800" offheight="600"/>
+    <headlight ambient=".27 .31 .36" diffuse=".42 .43 .45" specular=".12 .12 .12"/>
+    <rgba haze=".13 .17 .20 1"/>
+  </visual>
+  <asset>
+    <texture name="studio" type="skybox" builtin="gradient" rgb1=".24 .34 .43"
+             rgb2=".09 .12 .17" width="256" height="1024"/>
+    <texture name="floor" type="2d" builtin="checker" rgb1=".15 .19 .24"
+             rgb2=".17 .21 .26" width="256" height="256"/>
+    <material name="floor" texture="floor" texrepeat="4 4" texuniform="true"/>
+    <material name="table_edge" rgba=".09 .15 .20 1"/>
+    <material name="table_surface" rgba=".32 .44 .48 1" specular=".20" shininess=".24"/>
+    <material name="marking" rgba=".65 .79 .79 1"/>
+  </asset>
+  <worldbody>
+    <camera name="stacking" pos="0 -1.06 .86" xyaxes="1 0 0 0 .60 .80" fovy="45"/>
+    <light name="key" pos="-.6 -.60 1.5" dir=".3 .35 -1" directional="true"
+           diffuse=".87 .81 .72" specular=".22 .19 .16"/>
+    <light name="fill" pos=".5 .7 1.2" dir="-.3 -.3 -1" directional="true"
+           diffuse=".34 .47 .60" castshadow="false"/>
+    <geom name="floor" type="plane" pos="0 0 -.63" size="2 2 .1" material="floor"/>
+    <geom name="tabletop" type="box" pos="0 .025 -.008" size=".61 .40 .028"
+          material="table_surface" friction="1 .005 .0001"/>
+    <geom type="box" pos="0 .025 -.045" size=".625 .41 .012" material="table_edge"
+          contype="0" conaffinity="0"/>
+    <geom type="box" pos="-.50 .16 -.33" size=".035 .035 .30" material="table_edge"/>
+    <geom type="box" pos=".50 .16 -.33" size=".035 .035 .30" material="table_edge"/>
+    <geom type="box" pos="-.50 -.21 -.33" size=".035 .035 .30" material="table_edge"/>
+    <geom type="box" pos=".50 -.21 -.33" size=".035 .035 .30" material="table_edge"/>
+    <geom type="box" pos="0 .09 .0202" size=".075 .001 .0002" material="marking"
+          contype="0" conaffinity="0"/>
+    <geom type="box" pos="0 -.06 .0202" size=".075 .001 .0002" material="marking"
+          contype="0" conaffinity="0"/>
+    <geom type="box" pos="-.075 .015 .0202" size=".001 .075 .0002" material="marking"
+          contype="0" conaffinity="0"/>
+    <geom type="box" pos=".075 .015 .0202" size=".001 .075 .0002" material="marking"
+          contype="0" conaffinity="0"/>
+    <body name="coral_cube" pos="-.14 -.085 .0401">
+      <freejoint name="coral_cube"/>
+      <geom name="coral_cube" class="cube"/>
+    </body>
+    <body name="amber_cube" pos=".14 -.085 .0401">
+      <freejoint name="amber_cube"/>
+      <geom name="amber_cube" class="cube" rgba=".99 .69 .21 1"/>
+    </body>
+  </worldbody>
+  <contact>
+    <exclude body1="left/base_link" body2="world"/>
+    <exclude body1="right/base_link" body2="world"/>
+  </contact>
+</mujoco>

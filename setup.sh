@@ -3,7 +3,13 @@ set -euo pipefail
 cd -- "$(dirname -- "$0")"
 mode=${1:-live}
 case "$mode" in
-  --help|-h) echo 'Usage: bash setup.sh [--install-only | --smoke | --reader]'; exit 0 ;;
+  --webxr)
+    shift
+    exec uv run --no-project --python 3.11 --with 'mujoco==3.11.0' --with 'pillow>=10.1' \
+      --with imageio-ffmpeg python -m octeleop.webxr "$@"
+    ;;
+  --help|-h) echo 'Usage: bash setup.sh [--install-only | --smoke | --reader]
+       bash setup.sh --webxr [--usb | --local] [--record] [--record-dir DIR]'; exit 0 ;;
   live|--install-only|--smoke|--reader) ;;
   *) echo "Unknown option: $mode" >&2; exit 2 ;;
 esac
